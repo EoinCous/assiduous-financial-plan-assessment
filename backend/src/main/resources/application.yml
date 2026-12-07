@@ -4,7 +4,7 @@ spring:
   application:
     name: financial-plan-assessment-api
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:financial_planner}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:financial_planner}?sslmode=${DB_SSL_MODE:disable}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
   jpa:
