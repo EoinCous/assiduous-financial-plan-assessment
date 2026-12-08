@@ -2,6 +2,10 @@ package com.financialplanner.common;
 
 import com.financialplanner.workflow.InvalidWorkflowTransitionException;
 import com.financialplanner.workflow.WorkflowNotFoundException;
+import com.financialplanner.document.DocumentConflictException;
+import com.financialplanner.document.DocumentNotFoundException;
+import com.financialplanner.document.DocumentValidationException;
+import com.financialplanner.document.StorageNotReadyException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -131,6 +135,49 @@ public class GlobalExceptionHandler {
             WorkflowNotFoundException exception,
             HttpServletRequest request) {
         return notFound(request);
+    }
+
+    @ExceptionHandler(DocumentNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleDocumentNotFound(
+            DocumentNotFoundException exception,
+            HttpServletRequest request) {
+        return notFound(request);
+    }
+
+    @ExceptionHandler(DocumentConflictException.class)
+    public ResponseEntity<ProblemDetail> handleDocumentConflict(
+            DocumentConflictException exception,
+            HttpServletRequest request) {
+        return problem(
+                request,
+                HttpStatus.CONFLICT,
+                "DOCUMENT_CONFLICT",
+                "Document operation conflict",
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(DocumentValidationException.class)
+    public ResponseEntity<ProblemDetail> handleDocumentValidation(
+            DocumentValidationException exception,
+            HttpServletRequest request) {
+        return problem(
+                request,
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "DOCUMENT_VALIDATION_FAILED",
+                "Document validation failed",
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(StorageNotReadyException.class)
+    public ResponseEntity<ProblemDetail> handleStorageNotReady(
+            StorageNotReadyException exception,
+            HttpServletRequest request) {
+        return problem(
+                request,
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_NOT_READY",
+                "Document storage is not ready",
+                exception.getMessage());
     }
 
     @ExceptionHandler(ResponseStatusException.class)

@@ -142,6 +142,15 @@ class JwtSecurityIntegrationTest {
     }
 
     @Test
+    void documentUploadInitiationRequiresAuthentication() {
+        ResponseEntity<JsonNode> response = restTemplate.postForEntity(
+                "/api/v1/organisations/" + UUID.randomUUID() + "/documents/upload-requests",
+                Map.of(),
+                JsonNode.class);
+        assertProblem(response, 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    @Test
     void returnsForbiddenProblemForInsufficientMethodAuthority() throws Exception {
         ResponseEntity<JsonNode> response = get(
                 "/api/v1/test/forbidden",
@@ -214,7 +223,8 @@ class JwtSecurityIntegrationTest {
         headers.setAccessControlRequestHeaders(java.util.List.of(
                 HttpHeaders.AUTHORIZATION,
                 HttpHeaders.CONTENT_TYPE,
-                "X-Correlation-ID"));
+                "X-Correlation-ID",
+                "Idempotency-Key"));
 
         ResponseEntity<String> response = restTemplate.exchange(
                 "/api/v1/test/current-user",

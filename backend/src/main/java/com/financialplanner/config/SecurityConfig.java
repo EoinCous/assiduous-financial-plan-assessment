@@ -76,7 +76,8 @@ public class SecurityConfig {
         configuration.setAllowedHeaders(List.of(
                 HttpHeaders.AUTHORIZATION,
                 HttpHeaders.CONTENT_TYPE,
-                RequestCorrelationIdFilter.HEADER_NAME));
+                RequestCorrelationIdFilter.HEADER_NAME,
+                "Idempotency-Key"));
         configuration.setExposedHeaders(List.of(RequestCorrelationIdFilter.HEADER_NAME));
         configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);

@@ -20,7 +20,8 @@ class DocumentStorageTest {
     @Test
     void testStorageImplementationStoresRetrievesAndDeletesTenantScopedObjects() throws Exception {
         DocumentStorage storage = new InMemoryDocumentStorage();
-        StorageKey key = new StorageKey(UUID.randomUUID(), UUID.randomUUID());
+        StorageKey key = new StorageKey(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
         byte[] content = "synthetic test document".getBytes(StandardCharsets.UTF_8);
 
         storage.store(key, new ByteArrayInputStream(content), "text/plain", content.length);
@@ -38,10 +39,13 @@ class DocumentStorageTest {
     @Test
     void storageKeyHasStableOrganisationScopedRepresentation() {
         UUID organisationId = UUID.randomUUID();
-        UUID objectId = UUID.randomUUID();
+        UUID documentId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID generatedId = UUID.randomUUID();
 
-        assertThat(new StorageKey(organisationId, objectId).value())
-                .isEqualTo("organisations/" + organisationId + "/documents/" + objectId);
+        assertThat(new StorageKey(organisationId, documentId, versionId, generatedId).value())
+                .isEqualTo("organisations/" + organisationId + "/documents/" + documentId
+                        + "/versions/" + versionId + "/" + generatedId);
     }
 
     private static final class InMemoryDocumentStorage implements DocumentStorage {
@@ -73,6 +77,15 @@ class DocumentStorageTest {
         @Override
         public boolean delete(StorageKey key) {
             return values.remove(key) != null;
+        }
+
+        @Override
+        public SignedUploadCapability createSignedUpload(
+                StorageKey key,
+                String contentType,
+                long contentLength,
+                Duration expiresIn) {
+            return new SignedUploadCapability(key.value(), "test-upload-token", java.time.Instant.now().plus(expiresIn));
         }
 
         @Override

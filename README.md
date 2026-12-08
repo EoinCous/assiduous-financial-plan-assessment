@@ -61,8 +61,17 @@ never accepted from client input.
 `GEMINI_API_KEY` remains a reserved, unused placeholder; do not add a real key
 until that integration is implemented. Workflow and stage states are persisted
 and transition-validated, but there is no workflow execution or AI processing.
-The backend defines a tenant-scoped document storage interface only; no storage
-provider or upload feature is implemented.
+Document files use the private `company-documents` Supabase Storage bucket.
+Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the backend `.env`
+only; never put the service-role key in a `VITE_` variable. The backend checks
+that the bucket exists, is private, and has the configured size/MIME limits
+before issuing an object-specific signed upload or download capability. See
+[`docs/supabase-storage-setup.md`](docs/supabase-storage-setup.md) for
+reproducible bucket setup and a gated live verification procedure. The frontend
+uses the Supabase SDK signed-upload method; it never receives the privileged
+key. Document metadata, immutable version keys, validation, hashes and queued
+ingestion records are persisted through Flyway. Parser and extraction workers
+are not implemented yet.
 
 The API serves `http://localhost:8080`. Verify it at
 `http://localhost:8080/api/v1/health`.
