@@ -1,11 +1,14 @@
 package com.financialplanner.document;
 
 public enum DocumentProcessingStatus {
-    PENDING_UPLOAD,
+    UPLOAD_PENDING,
+    UPLOADED,
     QUEUED,
     PROCESSING,
-    AWAITING_REVIEW,
+    REVIEW_REQUIRED,
     COMPLETED,
     DUPLICATE,
-    FAILED
+    FAILED,
+    UNSUPPORTED,
+    OCR_REQUIRED
 }

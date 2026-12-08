@@ -6,6 +6,7 @@ import OrganisationGate from "./organisations/OrganisationGate";
 import { OrganisationProvider } from "./organisations/OrganisationContext";
 import DashboardPage from "./pages/DashboardPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
+import DocumentsPage from "./features/documents/DocumentsPage";
 import { navigationItems } from "./routes";
 
 export default function App() {
@@ -22,7 +23,8 @@ export default function App() {
         >
           <Route element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
-            {navigationItems.slice(1).map((item) => (
+            <Route path="documents" element={<DocumentsPage />} />
+            {navigationItems.slice(2).map((item) => (
               <Route
                 key={item.path}
                 path={item.path.slice(1)}

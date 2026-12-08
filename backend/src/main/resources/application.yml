@@ -22,16 +22,36 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
   document-upload:
-    max-file-size-bytes: ${DOCUMENT_MAX_FILE_SIZE_BYTES:26214400}
+    max-file-size-bytes: ${DOCUMENT_MAX_FILE_SIZE_BYTES:20971520}
     max-uncompressed-size-bytes: ${DOCUMENT_MAX_UNCOMPRESSED_SIZE_BYTES:104857600}
     max-archive-entries: ${DOCUMENT_MAX_ARCHIVE_ENTRIES:1000}
     signed-url-expiry-seconds: ${DOCUMENT_SIGNED_URL_EXPIRY_SECONDS:300}
+  document-processing:
+    enabled: ${DOCUMENT_PROCESSING_ENABLED:true}
+    poll-interval-ms: ${DOCUMENT_PROCESSING_POLL_INTERVAL_MS:2000}
+    heartbeat-interval-ms: ${DOCUMENT_PROCESSING_HEARTBEAT_INTERVAL_MS:30000}
+    lease-duration-seconds: ${DOCUMENT_PROCESSING_LEASE_DURATION_SECONDS:120}
+    max-attempts: ${DOCUMENT_PROCESSING_MAX_ATTEMPTS:4}
+    retry-base-delay-seconds: ${DOCUMENT_PROCESSING_RETRY_BASE_SECONDS:10}
+    retry-max-delay-seconds: ${DOCUMENT_PROCESSING_RETRY_MAX_SECONDS:900}
+    max-pages: ${DOCUMENT_PROCESSING_MAX_PAGES:2000}
+    max-fragments: ${DOCUMENT_PROCESSING_MAX_FRAGMENTS:100000}
+    max-characters-per-fragment: ${DOCUMENT_PROCESSING_MAX_FRAGMENT_CHARACTERS:50000}
+    max-extracted-text-characters: ${DOCUMENT_PROCESSING_MAX_TEXT_CHARACTERS:5000000}
+    max-ocr-processing-seconds: ${DOCUMENT_OCR_MAX_PROCESSING_SECONDS:120}
+    max-ocr-output-characters: ${DOCUMENT_OCR_MAX_OUTPUT_CHARACTERS:1000000}
+  extraction:
+    gemini:
+      enabled: ${GEMINI_EXTRACTION_ENABLED:false}
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:}
+      timeout-seconds: ${GEMINI_TIMEOUT_SECONDS:60}
   supabase:
     storage:
       url: ${SUPABASE_URL:}
       service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
       bucket: ${SUPABASE_STORAGE_BUCKET:company-documents}
-      max-file-size-bytes: ${DOCUMENT_MAX_FILE_SIZE_BYTES:26214400}
+      max-file-size-bytes: ${DOCUMENT_MAX_FILE_SIZE_BYTES:20971520}
       allowed-mime-types:
         - application/pdf
         - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet

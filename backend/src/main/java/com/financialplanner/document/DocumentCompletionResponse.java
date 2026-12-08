@@ -10,7 +10,8 @@ public record DocumentCompletionResponse(
         long fileSizeBytes,
         String sha256,
         UUID duplicateOfVersionId,
-        String failureReason) {
+        String failureReason,
+        String lastErrorCode) {
 
     public static DocumentCompletionResponse from(DocumentVersion version) {
         return new DocumentCompletionResponse(
@@ -21,6 +22,7 @@ public record DocumentCompletionResponse(
                 version.getFileSizeBytes(),
                 version.getSha256(),
                 version.getDuplicateOfVersionId(),
-                version.getFailureReason());
+                version.getFailureReason(),
+                version.getLastErrorCode());
     }
 }

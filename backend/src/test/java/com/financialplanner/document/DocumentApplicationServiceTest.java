@@ -72,7 +72,8 @@ class DocumentApplicationServiceTest {
                 authorizationService,
                 new FileValidationService(uploadProperties),
                 uploadProperties,
-                storageProperties);
+                storageProperties,
+                new DocumentProcessingProperties());
     }
 
     @Test

@@ -70,6 +70,9 @@ public class DocumentVersion {
     @Column(name = "failure_reason", length = 500)
     private String failureReason;
 
+    @Column(name = "last_error_code", length = 64)
+    private String lastErrorCode;
+
     @Version
     @Column(name = "row_version", nullable = false)
     private long rowVersion;
@@ -101,7 +104,7 @@ public class DocumentVersion {
         this.storageObjectKey = storageObjectKey;
         this.uploadedByUserId = uploadedByUserId;
         this.idempotencyKey = idempotencyKey;
-        this.processingStatus = DocumentProcessingStatus.PENDING_UPLOAD;
+        this.processingStatus = DocumentProcessingStatus.UPLOAD_PENDING;
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -135,7 +138,7 @@ public class DocumentVersion {
     }
 
     public void markQueued(String detectedMimeType, String sha256) {
-        if (processingStatus != DocumentProcessingStatus.PENDING_UPLOAD) {
+        if (processingStatus != DocumentProcessingStatus.UPLOAD_PENDING) {
             throw new IllegalStateException("Only a pending document version can be completed.");
         }
         this.detectedMimeType = detectedMimeType;
@@ -144,7 +147,7 @@ public class DocumentVersion {
     }
 
     public void markDuplicate(String detectedMimeType, String sha256, UUID duplicateOfVersionId) {
-        if (processingStatus != DocumentProcessingStatus.PENDING_UPLOAD
+        if (processingStatus != DocumentProcessingStatus.UPLOAD_PENDING
                 || duplicateOfVersionId == null || duplicateOfVersionId.equals(id)) {
             throw new IllegalStateException("The document version cannot be marked as a duplicate.");
         }
@@ -155,11 +158,72 @@ public class DocumentVersion {
     }
 
     public void markFailed(String reason) {
-        if (processingStatus != DocumentProcessingStatus.PENDING_UPLOAD) {
+        if (processingStatus != DocumentProcessingStatus.UPLOAD_PENDING) {
             throw new IllegalStateException("Only a pending document version can fail validation.");
         }
         this.processingStatus = DocumentProcessingStatus.FAILED;
         this.failureReason = reason.length() > 500 ? reason.substring(0, 500) : reason;
+        this.lastErrorCode = "DOCUMENT_VALIDATION_FAILED";
+    }
+
+    public void markProcessing() {
+        if (processingStatus != DocumentProcessingStatus.QUEUED) {
+            throw new IllegalStateException("Only a queued document version can be processed.");
+        }
+        processingStatus = DocumentProcessingStatus.PROCESSING;
+        failureReason = null;
+        lastErrorCode = null;
+    }
+
+    public void markReviewRequired() {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can require review.");
+        }
+        processingStatus = DocumentProcessingStatus.REVIEW_REQUIRED;
+    }
+
+    public void markCompleted() {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can complete.");
+        }
+        processingStatus = DocumentProcessingStatus.COMPLETED;
+    }
+
+    public void markOcrRequired() {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can require OCR.");
+        }
+        processingStatus = DocumentProcessingStatus.OCR_REQUIRED;
+        lastErrorCode = "OCR_ADAPTER_UNAVAILABLE";
+        failureReason = "Optical character recognition is not available for this document.";
+    }
+
+    public void markUnsupported(String errorCode, String safeReason) {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can be unsupported.");
+        }
+        processingStatus = DocumentProcessingStatus.UNSUPPORTED;
+        lastErrorCode = errorCode;
+        failureReason = safeReason.length() > 500 ? safeReason.substring(0, 500) : safeReason;
+    }
+
+    public void markRetryQueued(String errorCode, String safeReason) {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can be retried.");
+        }
+        processingStatus = DocumentProcessingStatus.QUEUED;
+        lastErrorCode = errorCode;
+        failureReason = safeReason.length() > 500 ? safeReason.substring(0, 500) : safeReason;
+    }
+
+    public void markProcessingFailed(String errorCode, String safeReason) {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING
+                && processingStatus != DocumentProcessingStatus.QUEUED) {
+            throw new IllegalStateException("The document version cannot be marked as processing failed.");
+        }
+        processingStatus = DocumentProcessingStatus.FAILED;
+        lastErrorCode = errorCode;
+        failureReason = safeReason.length() > 500 ? safeReason.substring(0, 500) : safeReason;
     }
 
     @PreUpdate
@@ -209,6 +273,10 @@ public class DocumentVersion {
 
     public String getFailureReason() {
         return failureReason;
+    }
+
+    public String getLastErrorCode() {
+        return lastErrorCode;
     }
 
     public String getStorageBucket() {

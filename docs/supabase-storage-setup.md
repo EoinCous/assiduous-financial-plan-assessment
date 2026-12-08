@@ -13,15 +13,14 @@ Set these values in the root backend `.env` file or deployment secret store:
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_SERVICE_ROLE_KEY
 SUPABASE_STORAGE_BUCKET=company-documents
-DOCUMENT_MAX_FILE_SIZE_BYTES=26214400
+DOCUMENT_MAX_FILE_SIZE_BYTES=20971520
 DOCUMENT_MAX_UNCOMPRESSED_SIZE_BYTES=104857600
 DOCUMENT_MAX_ARCHIVE_ENTRIES=1000
 DOCUMENT_SIGNED_URL_EXPIRY_SECONDS=300
 ```
 
-The 25 MiB maximum file size is a provisional operational default because no
-product limit has been approved yet. Change it only after confirming the
-product limit, and apply the exact same value to the bucket and backend.
+The maximum file size is 20 MiB (20,971,520 bytes). Apply the same value to
+the backend and bucket limit.
 `DOCUMENT_SIGNED_URL_EXPIRY_SECONDS` controls signed download URLs. Supabase
 signed upload tokens currently have a provider-defined lifetime of two hours;
 the application returns that actual expiry and cannot shorten it through the
@@ -50,7 +49,7 @@ values (
     'company-documents',
     'company-documents',
     false,
-    26214400,
+    20971520,
     array[
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -1,5 +1,30 @@
 # Phase 2 - Document Intake and Traceable Extraction
 
+## Implementation status
+
+The backend implementation for the first two delivery slices and the frontend
+implementation for Slice 3 are in place:
+
+- Private Supabase Storage integration, readiness checks, signed upload and
+  download capabilities, tenant-authorised document APIs, immutable document
+  versions, server-calculated SHA-256, idempotent completion, and the 20 MiB
+  upload limit.
+- Persistent processing jobs with leases, bounded retries and recovery;
+  PDF, XLSX, CSV and DOCX parsers; immutable source fragments; an OCR adapter
+  that explicitly reports image-only PDFs as `OCR_REQUIRED`; validated
+  candidate facts; and auditable fact review.
+- Flyway migrations V4-V7 implement document metadata, processing jobs,
+  parsing/source anchors, facts and review history.
+- The React Documents experience supports organisation-scoped uploads through
+  the authenticated Supabase signed-upload client, persisted document status,
+  processing polling, secure previews/source evidence, and backend-persisted
+  fact review.
+
+The full backend suite passed against PostgreSQL 17 and the H2 test profile.
+Frontend tests (37), lint, typecheck and production build passed. A live
+authenticated end-to-end session and the live Supabase Storage verification
+procedure remain separately gated checks.
+
 ## Purpose and scope
 
 Phase 2 adds document upload, private binary storage, metadata and versioning,
@@ -545,8 +570,7 @@ not an assumed property of PDFs.
 
 - a text PDF may use text layout extraction
 - a scanned PDF must use OCR if enabled and available
-- no OCR available means `OCR_UNAVAILABLE` and `FAILED`, never falsely
-  `COMPLETED`
+- no OCR available means `OCR_REQUIRED`, never falsely `COMPLETED`
 - OCR text retains page number and bounded text positions
 - OCR provider/model versions are recorded
 - credentials are backend-only
@@ -904,52 +928,58 @@ A live Gemini/OCR smoke test is optional, cost-limited and never regular CI.
 
 The following require explicit decisions or implementation cleanup:
 
-1. No numeric document upload limit is recorded. Frontend, backend and bucket
-   limits cannot be made reproducible until a product value is approved.
-2. Per-format upload limits are not defined. CSV/XLSX/DOCX/PDF may reasonably
-   require distinct limits.
-3. Exact extraction fact taxonomy, unit/currency/period fields and extraction
-   schema are not specified.
-4. Exact Gemini model, provider SDK, EU processing, retention, cost and spend
-   limit remain unresolved.
-5. OCR is not yet specified. Scanned PDFs must remain an unresolved/failed
-   capability unless an approved adapter is configured.
-6. Supabase signed-upload support and the exact bucket REST API/credential
-   capabilities need live project verification.
-7. Supabase region and production residency remain unresolved.
-8. Document and audit deletion propagation/retention policy is provisional.
-9. There is no Phase 1 verification document in `docs/`; implementation
-   state should not be inferred from the implementation plan alone.
-10. `StorageKey` currently uses organisations/documents/object IDs and
-    `DocumentStorage` has no signed-upload capability. These Phase 1 contracts
-    need a compatible Phase 2 extension.
-11. Workflow stage integration for document ingestion is not yet defined.
-12. `OrganisationMember` currently appears to lack an explicit active status,
-    while the Phase 1 plan discusses active membership. Inactive membership
-    behavior must be settled before document review operations.
+1. The overall upload limit is set to 20 MiB and enforced by the backend and
+   bucket setup. Per-format limits remain undefined. Frontend size validation
+   is part of the remaining upload experience.
+2. The initial fact schema is versioned and validates primitive values,
+   periods, confidence, source fragment IDs and evidence. The final accounting
+   fact taxonomy and unit/currency mappings still need product and finance
+   approval.
+3. The Gemini adapter is gated and disabled by default. Exact model, EU
+   processing, retention, evaluation baseline and spend limits remain
+   unresolved; do not enable it for real documents until approved.
+4. OCR is represented by a replaceable adapter, but no provider is enabled.
+   Image-only PDFs are explicitly `OCR_REQUIRED`; select and approve a
+   provider and processing terms before enabling OCR.
+5. Supabase Storage is configured by reproducible instructions and the
+   backend adapter checks bucket readiness. A live upload/download smoke test
+   against an isolated Supabase project remains outstanding.
+6. Supabase region and production residency remain unresolved.
+7. Document and audit deletion propagation/retention policy is provisional.
+8. There is no Phase 1 verification document in `docs/`; implementation
+   state should not be inferred from the Phase 1 plan alone.
+9. `OrganisationMember` does not expose an explicit active status. Confirm
+   inactive-membership behavior if that state is introduced.
 
-## Ordered implementation sequence
+## Implementation sequence and remaining work
 
-1. Add V4 document/version migrations and domain repositories.
-2. Extend `StorageKey` and `DocumentStorage` for signed operations.
-3. Implement `SupabaseDocumentStorage` and bucket configuration guidance.
-4. Implement upload initiation/completion, server-side hash and file validation.
-5. Add V5 persistent processing-job migrations and a safe worker/scheduler.
-6. Add parser interfaces and PDF text/XLSX/CSV/DOCX implementations.
-7. Add OCR interface and mock/optional implementation.
-8. Add V6 parse-content/source-fragment migrations and source validation.
-9. Add mock structured fact extractor and extraction schema validation.
-10. Add optional provider adapter after provider decisions are complete.
-11. Add V7 extraction/fact/review migrations and tenant-scoped review APIs.
-12. Integrate processing/review states with existing workflow stages.
-13. Replace the frontend Documents placeholder and add status/preview/review.
-14. Run parser, database, security, API and browser test suites.
+1. Complete — V4 document/version migrations and domain repositories.
+2. Complete — extend `StorageKey` and `DocumentStorage` for signed operations.
+3. Complete — implement `SupabaseDocumentStorage` and bucket configuration
+   guidance.
+4. Complete — implement upload initiation/completion, server-side hash and
+   file validation.
+5. Complete — add V5 persistent processing jobs and the safe worker/scheduler.
+6. Complete — add PDF, XLSX, CSV and DOCX parsers with source anchors.
+7. Complete — add the OCR interface and explicit unavailable behavior.
+8. Complete — add V6 parse-content/source-fragment migrations and validation.
+9. Complete — add the mock fact extractor and extraction-schema validation.
+10. Complete but disabled — add the optional Gemini adapter; provider approval
+    is still required before enabling it.
+11. Complete — add V7 extraction/fact/review migrations and tenant-scoped
+    review APIs.
+12. Complete — integrate processing/review states with the existing workflow.
+13. Complete — implement the frontend upload, status, preview and fact-review
+    experience; frontend tests, lint, typecheck and production build pass.
+14. Complete for automated suites — backend H2 and PostgreSQL tests, parser,
+    database, security, API and frontend checks pass. Still run the gated live
+    Supabase Storage smoke test.
 
 ## Genuinely necessary questions
 
-1. What exact total upload limit and optional per-format limits should be
-   enforced at frontend, backend and Supabase bucket level?
-2. Is OCR required in the MVP; if so, is Tesseract, a hosted provider or a
-   provider-neutral interface expected, and what regional/resident terms apply?
-3. What is the initial approved extracted-fact schema (fact names, units,
-   currency, period and confidence rules) and who signs off mappings?
+1. Should the initial release enforce per-format limits in addition to the
+   implemented 20 MiB overall limit?
+2. Is OCR required for the initial release? If so, which provider and
+   processing region/terms are approved?
+3. What fact taxonomy and unit/currency/period mappings should replace or extend
+   the implemented versioned primitive extraction schema, and who approves it?

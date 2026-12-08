@@ -29,6 +29,7 @@ public class DocumentApplicationService {
     private final FileValidationService fileValidationService;
     private final DocumentUploadProperties uploadProperties;
     private final SupabaseStorageProperties storageProperties;
+    private final DocumentProcessingProperties processingProperties;
 
     public DocumentApplicationService(
             DocumentStorage storage,
@@ -39,7 +40,8 @@ public class DocumentApplicationService {
             OrganisationAuthorizationService authorizationService,
             FileValidationService fileValidationService,
             DocumentUploadProperties uploadProperties,
-            SupabaseStorageProperties storageProperties) {
+            SupabaseStorageProperties storageProperties,
+            DocumentProcessingProperties processingProperties) {
         this.storage = storage;
         this.documentRepository = documentRepository;
         this.versionRepository = versionRepository;
@@ -49,6 +51,7 @@ public class DocumentApplicationService {
         this.fileValidationService = fileValidationService;
         this.uploadProperties = uploadProperties;
         this.storageProperties = storageProperties;
+        this.processingProperties = processingProperties;
     }
 
     @Transactional
@@ -81,7 +84,7 @@ public class DocumentApplicationService {
                 throw new DocumentConflictException(
                         "The idempotency key has already been used with different upload metadata.");
             }
-            if (version.getProcessingStatus() != DocumentProcessingStatus.PENDING_UPLOAD) {
+            if (version.getProcessingStatus() != DocumentProcessingStatus.UPLOAD_PENDING) {
                 throw new DocumentConflictException("This document version is no longer awaiting upload.");
             }
             return uploadCapability(document, version);
@@ -138,7 +141,7 @@ public class DocumentApplicationService {
         Document document = getDocument(organisationId, documentId);
         DocumentVersion version = versionRepository.lockByScope(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);
-        if (version.getProcessingStatus() != DocumentProcessingStatus.PENDING_UPLOAD) {
+        if (version.getProcessingStatus() != DocumentProcessingStatus.UPLOAD_PENDING) {
             return DocumentCompletionResponse.from(version);
         }
 
@@ -173,7 +176,11 @@ public class DocumentApplicationService {
             }
             version.markQueued(validation.detectedMimeType(), hash);
             versionRepository.save(version);
-            jobRepository.save(DocumentProcessingJob.queued(organisationId, versionId));
+            jobRepository.save(DocumentProcessingJob.queued(
+                    organisationId,
+                    documentId,
+                    versionId,
+                    processingProperties.getMaxAttempts()));
             document.touch();
             documentRepository.save(document);
             return DocumentCompletionResponse.from(version);
@@ -233,7 +240,7 @@ public class DocumentApplicationService {
         DocumentVersion version = versionRepository
                 .findByOrganisationIdAndDocumentIdAndId(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);
-        if (version.getProcessingStatus() == DocumentProcessingStatus.PENDING_UPLOAD) {
+        if (version.getProcessingStatus() == DocumentProcessingStatus.UPLOAD_PENDING) {
             throw new DocumentConflictException("The file is not available until upload completion.");
         }
         return storage.temporaryDownloadUrl(

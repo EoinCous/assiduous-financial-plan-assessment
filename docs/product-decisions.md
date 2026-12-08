@@ -16,7 +16,7 @@ financial data is included in this document.
 | Current-year budget | Twelve months | Use the configured current financial year; document allocation from annual drivers and partial-year actuals. |
 | Financial year end | Configurable per company/model | Store fiscal calendar and effective dates. Confirm leap-day and changed-year-end handling before implementation. |
 | Reporting currency | EUR and GBP | A model has a defined functional currency; reporting-currency conversion requires an approved rate source, rate date and translation policy. FX policy remains open. |
-| Source document formats | PDF, XLSX, CSV and DOCX | Validate MIME type and file signature, not just extension. Define limits and parser support per format; scanned PDF OCR is a separate capability. |
+| Source document formats | PDF, XLSX, CSV and DOCX | Validate MIME type and file signature, not just extension. An overall 20 MiB upload limit is implemented; per-format limits remain undefined. Scanned PDF OCR is a separate capability and is not enabled. |
 | Scenarios | Base, upside and downside | Base uses approved assumptions. Upside/downside are explicit, reviewable overrides against that same base version. |
 | Financial statements | P&L, Balance Sheet and Cash Flow | Historical and forecast values must share consistent periods, line definitions, signs, units and provenance. |
 | Model export | Excel financial model | Export only approved model/scenario versions; include source/version metadata and reconciliation checks. |
@@ -39,11 +39,11 @@ silently apply a default that changes financial output.
 
 | Area | Decision | Rationale and implementation boundary |
 |---|---|---|
-| Initial AI provider | Gemini | Start with one provider to constrain initial integration and evaluation scope. Select a specific model only after structured-output quality, security, cost and EU data-processing terms are checked. No Gemini integration or dependency is present yet. |
-| Provider independence | Keep AI calls behind a provider-neutral Java interface and application-owned request/response schemas. | Business modules should not depend on vendor DTOs; add a provider adapter only when AI work is implemented. Do not add a multi-provider router/framework before a real requirement. |
+| Initial AI provider | Gemini | A gated adapter implements the provider-neutral extraction interface and is disabled by default. Select and approve a specific model only after structured-output quality, security, cost and EU data-processing terms are checked. |
+| Provider independence | Keep AI calls behind a provider-neutral Java interface and application-owned request/response schemas. | Business modules do not depend on vendor DTOs. The Gemini adapter is gated behind the provider-neutral interface; do not add a multi-provider router/framework before a real requirement. |
 | Relational database | Supabase PostgreSQL | It is managed PostgreSQL and works with the existing JDBC, JPA and Flyway setup. The browser does not connect directly to the database. Use TLS (`DB_SSL_MODE=require`) for hosted connections. |
 | Authentication | Supabase Auth using email/password sign-in and public sign-up, with JWT validation and organisation-level authorisation in Spring Boot. | Reuse the selected Supabase identity platform while keeping API authorization authoritative. The backend validates JWTs and reads roles/memberships from PostgreSQL. Initial roles are `OWNER`, `ADMIN`, `ANALYST` and `VIEWER`; member invitations and onboarding policy remain to be decided. |
-| File storage | Private Supabase Storage buckets; store object keys and metadata in PostgreSQL. | Private-by-default storage supports company-document confidentiality. Issue short-lived, organisation/resource-scoped access only after authorization; never expose the service key to Vite. Storage integration is not implemented. |
+| File storage | Private Supabase Storage bucket `company-documents`; store object keys and metadata in PostgreSQL. | The backend adapter issues short-lived, object-specific capabilities only after authorization and never exposes the service-role key to Vite. The bucket setup and 20 MiB restrictions are documented; a live non-production smoke test remains outstanding. |
 | Region and data residency | Prefer EU regions for application, database, storage, backups and observability. | Reduce cross-region transfer and latency. Confirm Supabase region availability and Gemini inference/data-retention location/terms before uploading real financial documents; EU deployment is a preference pending that verification. |
 | Document retention | Proposed default: retain while the organisation's account is active. On an authorised deletion request, remove active document binaries and derived content; expire backup copies within 30 days. Do not retain indefinitely. | The 30-day backup window is a provisional operational target, not a legal guarantee. Confirm deletion propagation, legal holds, customer contracts and backup-provider capabilities before production. |
 | Audit retention | Proposed default: retain immutable audit metadata (actor, action, resource/version, timestamp and decision) during the account term and for 12 months after termination; then delete or anonymise unless a documented legal hold applies. Exclude document bodies, credentials and unnecessary prompt text. | The 12-month post-termination period is provisional. Confirm statutory/contractual needs, exportability, legal holds, and deletion/anonymisation with privacy/legal reviewers before production. |
@@ -54,13 +54,14 @@ silently apply a default that changes financial output.
 ## Current implementation boundary
 
 The repository has Supabase Auth JWT verification, PostgreSQL-backed
-organisation membership and role authorization, and Flyway migrations through
-V3. Implemented endpoints include `/api/v1/health`,
-`POST /api/v1/organisations`, and `GET /api/v1/me/organisations`. Workflow
-state persistence and transitions and a provider-neutral document-storage
-port are implemented; workflow execution, Supabase Storage, document ingestion
-and Gemini integration are not. Product decisions above guide later phases
-and must not be presented as implemented features.
+organisation membership and role authorization, workflow state persistence,
+and tenant-scoped document APIs. Flyway migrations V1-V7 implement document
+versions, durable processing, source anchors, extracted facts and review
+history. Supported document formats are parsed with PDFBox, Apache POI and
+Commons CSV; OCR is unavailable unless an adapter is configured. The Gemini
+adapter is disabled pending model and data-processing approval. Automated
+backend and frontend checks pass; live Supabase Storage configuration still
+requires verification against a non-production project.
 
 ### Decisions still to confirm
 
@@ -69,8 +70,8 @@ and must not be presented as implemented features.
 2. Functional currency, FX rate source, translation policy and rounding.
 3. Exact Gemini model, EU processing region, retention terms, evaluation
    baseline and spend limits.
-4. Supabase EU project region, membership invitation/onboarding flow, Storage
-   upload limits and access policy.
+4. Supabase EU project region, membership invitation/onboarding flow, any
+   per-format upload limits and production Storage access policy.
 5. Numeric document, backup and audit retention schedules, legal holds and
    deletion obligations.
 6. Accepted source-document samples, output templates, company-specific

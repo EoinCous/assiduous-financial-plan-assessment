@@ -16,6 +16,7 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.springframework.stereotype.Service;
 import org.w3c.dom.Document;
 
@@ -92,6 +93,8 @@ public class FileValidationService {
             }
         } catch (DocumentValidationException exception) {
             throw exception;
+        } catch (InvalidPasswordException exception) {
+            throw new DocumentValidationException("Encrypted PDF files are not supported.");
         } catch (IOException | RuntimeException exception) {
             throw new DocumentValidationException("The PDF file is malformed or cannot be parsed.");
         }

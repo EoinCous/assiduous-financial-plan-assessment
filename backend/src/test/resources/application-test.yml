@@ -9,6 +9,8 @@ spring:
       ddl-auto: validate
 
 app:
+  document-processing:
+    enabled: false
   cors:
     allowed-origins:
       - http://localhost:5173

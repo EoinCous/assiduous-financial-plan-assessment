@@ -21,12 +21,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class DocumentController {
 
     private final DocumentApplicationService documentService;
+    private final FactReviewService factReviewService;
     private final AuthenticatedUserProvider authenticatedUserProvider;
 
     public DocumentController(
             DocumentApplicationService documentService,
+            FactReviewService factReviewService,
             AuthenticatedUserProvider authenticatedUserProvider) {
         this.documentService = documentService;
+        this.factReviewService = factReviewService;
         this.authenticatedUserProvider = authenticatedUserProvider;
     }
 
@@ -98,6 +101,48 @@ public class DocumentController {
                 documentId,
                 versionId);
         return ApiResponse.success(new DownloadUrlResponse(signedUrl));
+    }
+
+    @GetMapping("/{documentId}/versions/{versionId}/facts")
+    public ApiResponse<List<DocumentFactResponse>> listFacts(
+            @PathVariable UUID organisationId,
+            @PathVariable UUID documentId,
+            @PathVariable UUID versionId) {
+        return ApiResponse.success(factReviewService.listFacts(
+                organisationId,
+                authenticatedUserProvider.getRequiredUser().id(),
+                documentId,
+                versionId));
+    }
+
+    @PostMapping("/{documentId}/versions/{versionId}/facts/{factId}/review")
+    public ApiResponse<DocumentFactResponse> reviewFact(
+            @PathVariable UUID organisationId,
+            @PathVariable UUID documentId,
+            @PathVariable UUID versionId,
+            @PathVariable UUID factId,
+            @Valid @RequestBody FactReviewRequest request) {
+        return ApiResponse.success(factReviewService.review(
+                organisationId,
+                authenticatedUserProvider.getRequiredUser().id(),
+                documentId,
+                versionId,
+                factId,
+                request));
+    }
+
+    @GetMapping("/{documentId}/versions/{versionId}/facts/{factId}/review-history")
+    public ApiResponse<List<FactReviewHistoryResponse>> getFactReviewHistory(
+            @PathVariable UUID organisationId,
+            @PathVariable UUID documentId,
+            @PathVariable UUID versionId,
+            @PathVariable UUID factId) {
+        return ApiResponse.success(factReviewService.history(
+                organisationId,
+                authenticatedUserProvider.getRequiredUser().id(),
+                documentId,
+                versionId,
+                factId));
     }
 
     public record DownloadUrlResponse(String signedUrl) {
