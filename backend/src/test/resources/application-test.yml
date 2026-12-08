@@ -7,3 +7,30 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+
+app:
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+  security:
+    jwt:
+      issuer: https://issuer.test.invalid/auth/v1
+      audience: authenticated
+      algorithm: RS256
+      jwks-uri: http://localhost:8089/jwks
+      secret: ""
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
