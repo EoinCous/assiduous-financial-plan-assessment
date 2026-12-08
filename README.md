@@ -4,6 +4,10 @@ A full-stack foundation for a financial planning application. The frontend and
 backend are separate applications; financial workflows and AI features are not
 implemented yet.
 
+Product decisions and the planned QA approach are documented in
+[`docs/product-decisions.md`](docs/product-decisions.md) and
+[`docs/testing-strategy.md`](docs/testing-strategy.md).
+
 ## Prerequisites
 
 - Node.js 20.19+ (or 22.12+) and npm
@@ -14,50 +18,44 @@ implemented yet.
 ## Backend setup
 
 From the repository root, copy `.env.example` to `.env`. This file is ignored
-by Git; keep database credentials out of committed files.
-
-Choose one database option and set the matching `DB_*` values in `.env`.
-
-### Local PostgreSQL with Docker
-
-Keep the example `DB_*` settings, choose a local-only `DB_PASSWORD`, and start
-PostgreSQL from the repository root:
-
-```powershell
-docker compose up -d postgres
-```
-
-The local database uses `DB_SSL_MODE=disable`.
+by Git. It contains placeholders only: replace them with your own settings and
+never commit or share the resulting `.env`.
 
 ### Supabase PostgreSQL
 
-In your Supabase project's **Connect** panel, choose a PostgreSQL connection
-and copy its host, port, database name, username, and password into the
-matching `DB_*` entries in the root `.env` file. Set:
+In your Supabase project's **Connect** panel, copy the PostgreSQL host, port,
+database name, username, and database password into the matching `DB_*`
+entries in `.env`. Use the session pooler details if a direct connection is
+unavailable on your network. For Supabase, set:
 
 ```dotenv
 DB_SSL_MODE=require
 ```
 
-Use the connection details Supabase provides. If a direct connection is
-unavailable on your network, use the Supabase session pooler details instead.
-Keep the `.env` file private and use a development database while getting
-started.
-
-The backend runs Flyway migrations at startup, including the initial
-organisations table migration.
-
-### Run the backend
-
-From `backend/`, start Spring Boot:
+Run Maven from `backend/`, so the backend can load the root `.env` file:
 
 ```powershell
 mvn spring-boot:run
 ```
 
-The backend loads database settings from the root `.env` file and serves
-`http://localhost:8080`. Verify it at
+The backend connects to PostgreSQL using JDBC and applies Flyway migrations
+at startup. The current scaffold does not yet implement Supabase Auth,
+Supabase Storage, or Gemini requests. `GEMINI_API_KEY` is a reserved,
+unused placeholder; do not add a real key until the integration is implemented.
+
+The API serves `http://localhost:8080`. Verify it at
 `http://localhost:8080/api/v1/health`.
+
+### Optional local PostgreSQL
+
+Supabase is the intended database; a local database is not required. If you
+choose to use Docker Compose for isolated local database work, set
+`DB_HOST=localhost`, `DB_SSL_MODE=disable`, and appropriate local database
+values in `.env`, then run this from the repository root:
+
+```powershell
+docker compose up -d postgres
+```
 
 ## Frontend setup
 

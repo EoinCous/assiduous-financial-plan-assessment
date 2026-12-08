@@ -112,10 +112,14 @@ labelled fixtures may be used in automated tests only.
 - Supabase Storage and Supabase Auth are not configured. The backend should
   access PostgreSQL and private object storage server-side; the browser should
   not receive database credentials.
-- At inspection, the worktree has pre-existing local changes: root
-  `.env.example` is marked deleted, and `README.md` and backend
-  `application.yml` are modified. Preserve/reconcile these deliberately before
-  implementation; do not overwrite local configuration or commit secrets.
+- At Phase 0 inspection, the root `.env.example` was absent although the
+  README instructed developers to copy it. A local root `.env` is ignored and
+  was deliberately not read. Phase 0 adds a placeholder-only root template;
+  verify templates remain unignored and real `.env` files remain ignored.
+- The backend currently has JDBC/Flyway configuration only: Supabase Auth,
+  Storage and Gemini integrations are not present. The existing error handler
+  still uses a custom response envelope; RFC 9457 conversion is deferred until
+  before business endpoints to avoid an unreviewed compatibility change.
 
 ## 3. Proposed architecture
 
@@ -467,25 +471,65 @@ and tests until provider contracts, data handling and evaluation are approved.
 
 ### Phase 0 — Product decisions and repository readiness
 
-- Confirm target company type, accounting basis, supported document formats,
-  fiscal-year rules, currencies, tax/debt conventions and minimum outputs with
-  intended users.
-- Choose initial AI provider/model, deployment/data region, retention rules,
-  Supabase Auth approach and private file-storage approach. Record alternatives
-  and rationale.
-- Reconcile the current local `.env.example` deletion and modified README and
-  backend configuration; ensure a safe committed template exists before
-  onboarding another developer.
-- Define initial API error contract, migration practice and versioning policy.
+**Status:** Product/infrastructure decisions are recorded and the repository
+setup issues identified at inspection are addressed. Policy sign-off and live
+Supabase connectivity remain outstanding; do not send confidential company
+documents to an AI provider until residency and retention terms are confirmed.
+
+Completed and verified:
+
+- [x] Record target companies, IFRS-oriented scope, periods, reporting
+  currencies, supported formats, scenarios, statements and exports in
+  `docs/product-decisions.md`.
+- [x] Record proposed tax, debt, working-capital, revenue-recognition and
+  document/audit-retention conventions, clearly flagged for validation.
+- [x] Record Gemini/provider independence, Supabase services, EU preference,
+  Flyway, RFC 9457 and `/api/v1` decisions with rationale.
+- [x] Restore a root `.env.example` with placeholders only; keep `.env` ignored
+  and preserve the separate frontend API URL template.
+- [x] Clarify Supabase-first setup, SSL, backend working directory, optional
+  local PostgreSQL, and currently unimplemented Auth/Storage/Gemini features
+  in `README.md`.
+- [x] Document the phased QA and test-fixture approach in
+  `docs/testing-strategy.md`.
+- [x] Verify frontend production build, backend unit/integration tests,
+  environment ignore rules and tracked-file secret scan.
+
+Outstanding decisions or work:
+
+- [ ] Confirm tax, debt, working-capital and IFRS revenue-recognition policies
+  with finance/accounting reviewers before implementing calculations.
+- [ ] Confirm functional-currency/FX translation policy for EUR and GBP
+  reporting.
+- [ ] Select the exact Gemini model and verify its EU processing, retention and
+  contractual terms before transmitting real documents.
+- [ ] Approve numeric document, backup and audit retention schedules with
+  privacy/legal review; the document proposes an initial policy, not legal
+  sign-off.
+- [ ] Confirm Supabase project region, Auth roles and Storage bucket policies
+  before using confidential production data.
+- [ ] Implement RFC 9457 error responses and update frontend error parsing
+  before adding business API endpoints. The current backend still returns its
+  existing custom error envelope; this contract change is intentionally not
+  made during this documentation/configuration phase.
+- [ ] Run a live Supabase connectivity and migration check using local,
+  unshared credentials; CI tests use H2 and do not prove external connectivity.
 
 **Dependencies:** none.
 
-**Outcome / acceptance:** approved MVP definition and test fixture strategy;
-fresh checkout instructions match the real files and do not require a developer
-to share credentials.
+**Outcome / acceptance:** Decisions and recommendations are discoverable in
+`docs/product-decisions.md`; test fixtures and QA gates are defined in
+`docs/testing-strategy.md`; the README's environment-file paths match the
+committed placeholder templates; local `.env` files are ignored and no common
+credential patterns were found in tracked files; frontend build and backend
+tests pass in the current worktree without Supabase. A clean-clone rehearsal
+and live Supabase connectivity remain unverified. Production data use remains
+gated on the outstanding privacy, provider and accounting decisions above.
 
-**Tests:** clean-checkout build/start smoke tests; configuration validation;
-secret scanning on tracked files.
+**Tests:** `npm run build` in `frontend/`; `mvn test` in `backend/`;
+`git check-ignore` for local `.env` files; tracked-file secret scan; review the
+README setup steps against a clean checkout. Supabase connection testing is a
+separate manual check and must not print credentials.
 
 ### Phase 1 — Secure application and tenant foundations
 
