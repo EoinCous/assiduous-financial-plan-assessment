@@ -1,5 +1,7 @@
 package com.financialplanner.common;
 
+import com.financialplanner.workflow.InvalidWorkflowTransitionException;
+import com.financialplanner.workflow.WorkflowNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -110,6 +112,25 @@ public class GlobalExceptionHandler {
                 "ACCESS_DENIED",
                 "Access denied",
                 "You are not permitted to access this resource.");
+    }
+
+    @ExceptionHandler(InvalidWorkflowTransitionException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidWorkflowTransition(
+            InvalidWorkflowTransitionException exception,
+            HttpServletRequest request) {
+        return problem(
+                request,
+                HttpStatus.CONFLICT,
+                "INVALID_WORKFLOW_TRANSITION",
+                "Workflow transition rejected",
+                "The workflow cannot make the requested state transition.");
+    }
+
+    @ExceptionHandler(WorkflowNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleWorkflowNotFound(
+            WorkflowNotFoundException exception,
+            HttpServletRequest request) {
+        return notFound(request);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
