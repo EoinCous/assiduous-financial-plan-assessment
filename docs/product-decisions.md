@@ -42,23 +42,25 @@ silently apply a default that changes financial output.
 | Initial AI provider | Gemini | Start with one provider to constrain initial integration and evaluation scope. Select a specific model only after structured-output quality, security, cost and EU data-processing terms are checked. No Gemini integration or dependency is present yet. |
 | Provider independence | Keep AI calls behind a provider-neutral Java interface and application-owned request/response schemas. | Business modules should not depend on vendor DTOs; add a provider adapter only when AI work is implemented. Do not add a multi-provider router/framework before a real requirement. |
 | Relational database | Supabase PostgreSQL | It is managed PostgreSQL and works with the existing JDBC, JPA and Flyway setup. The browser does not connect directly to the database. Use TLS (`DB_SSL_MODE=require`) for hosted connections. |
-| Authentication | Supabase Auth, with JWT validation and organisation-level authorisation in Spring Boot. | Reuse the selected Supabase identity platform while keeping API authorization authoritative. Auth integration is not implemented; decide roles and membership invitation flows before rollout. |
+| Authentication | Supabase Auth using email/password sign-in and public sign-up, with JWT validation and organisation-level authorisation in Spring Boot. | Reuse the selected Supabase identity platform while keeping API authorization authoritative. The backend validates JWTs and reads roles/memberships from PostgreSQL. Initial roles are `OWNER`, `ADMIN`, `ANALYST` and `VIEWER`; member invitations and onboarding policy remain to be decided. |
 | File storage | Private Supabase Storage buckets; store object keys and metadata in PostgreSQL. | Private-by-default storage supports company-document confidentiality. Issue short-lived, organisation/resource-scoped access only after authorization; never expose the service key to Vite. Storage integration is not implemented. |
 | Region and data residency | Prefer EU regions for application, database, storage, backups and observability. | Reduce cross-region transfer and latency. Confirm Supabase region availability and Gemini inference/data-retention location/terms before uploading real financial documents; EU deployment is a preference pending that verification. |
 | Document retention | Proposed default: retain while the organisation's account is active. On an authorised deletion request, remove active document binaries and derived content; expire backup copies within 30 days. Do not retain indefinitely. | The 30-day backup window is a provisional operational target, not a legal guarantee. Confirm deletion propagation, legal holds, customer contracts and backup-provider capabilities before production. |
 | Audit retention | Proposed default: retain immutable audit metadata (actor, action, resource/version, timestamp and decision) during the account term and for 12 months after termination; then delete or anonymise unless a documented legal hold applies. Exclude document bodies, credentials and unnecessary prompt text. | The 12-month post-termination period is provisional. Confirm statutory/contractual needs, exportability, legal holds, and deletion/anonymisation with privacy/legal reviewers before production. |
 | Schema migrations | Keep Flyway and apply versioned SQL migrations to Supabase PostgreSQL. | Supabase is PostgreSQL; Flyway is independent of whether the database is local or hosted. Rehearse migrations against PostgreSQL and use a controlled deployment identity/process. Do not also edit production schema manually. |
-| API errors | Adopt RFC 9457 Problem Details for API error responses; retain the current success envelope until a separate API contract decision is made. | Standard fields improve machine-readable client errors. The current `GlobalExceptionHandler` still returns the custom `ApiResponse` error envelope; converting it and frontend error parsing is deferred until before business endpoints to avoid an unreviewed compatibility change. |
+| API errors | Adopt RFC 9457 Problem Details for API error responses; retain the current success envelope until a separate API contract decision is made. | Standard fields improve machine-readable client errors. Backend errors use Problem Details with a stable application code and correlation ID; the existing `ApiResponse` success envelope remains in use. |
 | API versioning | Use `/api/v1` for public application endpoints. | The health endpoint already uses this prefix. Keep versioning at the route boundary and add compatibility/deprecation policy when external clients exist. |
 
 ## Current implementation boundary
 
-The repository currently has Supabase-compatible PostgreSQL JDBC configuration
-and Flyway, but no Supabase Auth, Supabase Storage, Gemini integration or
-business workflow. The only implemented endpoint is `/api/v1/health`; the only
-database migration creates the initial `organisations` table. Product and
-infrastructure decisions above guide later phases and must not be presented as
-implemented features.
+The repository has Supabase Auth JWT verification, PostgreSQL-backed
+organisation membership and role authorization, and Flyway migrations through
+V3. Implemented endpoints include `/api/v1/health`,
+`POST /api/v1/organisations`, and `GET /api/v1/me/organisations`. Workflow
+state persistence and transitions and a provider-neutral document-storage
+port are implemented; workflow execution, Supabase Storage, document ingestion
+and Gemini integration are not. Product decisions above guide later phases
+and must not be presented as implemented features.
 
 ### Decisions still to confirm
 
@@ -67,8 +69,8 @@ implemented features.
 2. Functional currency, FX rate source, translation policy and rounding.
 3. Exact Gemini model, EU processing region, retention terms, evaluation
    baseline and spend limits.
-4. Supabase EU project region, Auth roles/invitations, Storage upload limits
-   and access policy.
+4. Supabase EU project region, membership invitation/onboarding flow, Storage
+   upload limits and access policy.
 5. Numeric document, backup and audit retention schedules, legal holds and
    deletion obligations.
 6. Accepted source-document samples, output templates, company-specific

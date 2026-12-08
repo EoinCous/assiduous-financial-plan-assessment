@@ -4,17 +4,27 @@ import {
   Bell,
   ChevronDown,
   Command,
+  LogOut,
   Menu,
-  PanelLeftClose,
   X,
 } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
+import { useOrganisations } from "../organisations/OrganisationContext";
 import { fetchHealth } from "../services/api";
 import { navigationItems } from "../routes";
 
 export default function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const { signOut, user } = useAuth();
+  const {
+    organisations,
+    selectedOrganisation,
+    selectOrganisation,
+  } = useOrganisations();
   const location = useLocation();
   const currentPage =
     navigationItems.find((item) => item.path === location.pathname) ??
@@ -35,6 +45,22 @@ export default function AppLayout() {
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOut();
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : "Sign-out failed.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  const organisationInitial =
+    selectedOrganisation?.name.trim().charAt(0).toUpperCase() || "W";
+  const userInitial = user?.email?.trim().charAt(0).toUpperCase() || "U";
 
   return (
     <div className="app-shell">
@@ -62,14 +88,33 @@ export default function AppLayout() {
           </button>
         </div>
 
-        <button className="workspace-switcher">
-          <span className="workspace-avatar">W</span>
+        <div className="workspace-switcher">
+          <span className="workspace-avatar">{organisationInitial}</span>
           <span className="workspace-copy">
             <span className="workspace-caption">WORKSPACE</span>
-            <span className="workspace-name">Financial plan</span>
+            {organisations.length > 1 ? (
+              <select
+                aria-label="Select organisation"
+                className="workspace-select"
+                value={selectedOrganisation?.id ?? ""}
+                onChange={(event) => selectOrganisation(event.target.value)}
+              >
+                {organisations.map((organisation) => (
+                  <option key={organisation.id} value={organisation.id}>
+                    {organisation.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="workspace-name">
+                {selectedOrganisation?.name ?? "Workspace"}
+              </span>
+            )}
           </span>
-          <ChevronDown size={16} className="muted-icon" />
-        </button>
+          {organisations.length > 1 && (
+            <ChevronDown size={16} className="muted-icon" aria-hidden="true" />
+          )}
+        </div>
 
         <nav className="primary-nav" aria-label="Main navigation">
           <span className="nav-section-label">WORKSPACE</span>
@@ -103,13 +148,23 @@ export default function AppLayout() {
             <ArrowUpRight size={15} className="muted-icon" />
           </div>
           <div className="sidebar-divider" />
-          <button className="account-row">
-            <span className="account-avatar">A</span>
+          {signOutError && (
+            <p className="sidebar-error" role="alert">
+              {signOutError}
+            </p>
+          )}
+          <button
+            className="account-row"
+            type="button"
+            onClick={() => void handleSignOut()}
+            disabled={signingOut}
+          >
+            <span className="account-avatar">{userInitial}</span>
             <span className="account-copy">
-              <span className="account-name">Your account</span>
-              <span className="account-caption">Personal workspace</span>
+              <span className="account-name">{user?.email ?? "Your account"}</span>
+              <span className="account-caption">{signingOut ? "Signing out…" : "Sign out"}</span>
             </span>
-            <PanelLeftClose size={17} className="muted-icon" />
+            <LogOut size={16} className="muted-icon" />
           </button>
         </div>
       </aside>
@@ -150,8 +205,12 @@ export default function AppLayout() {
               <Bell size={18} />
               <span className="notification-dot" />
             </button>
-            <button className="topbar-avatar" aria-label="Account menu">
-              A
+            <button
+              className="topbar-avatar"
+              aria-label={`Signed in as ${user?.email ?? "user"}`}
+              type="button"
+            >
+              {userInitial}
             </button>
           </div>
         </header>

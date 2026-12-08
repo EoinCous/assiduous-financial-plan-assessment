@@ -39,9 +39,30 @@ mvn spring-boot:run
 ```
 
 The backend connects to PostgreSQL using JDBC and applies Flyway migrations
-at startup. The current scaffold does not yet implement Supabase Auth,
-Supabase Storage, or Gemini requests. `GEMINI_API_KEY` is a reserved,
-unused placeholder; do not add a real key until the integration is implemented.
+at startup. Configure `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE` and
+`SUPABASE_JWT_ALGORITHM` from the selected Supabase project's Auth/JWT
+configuration. For asymmetric `ES256` or `RS256` signing, configure
+`SUPABASE_JWKS_URI` to that project's JWKS endpoint. For legacy `HS256`, leave
+the JWKS URL blank and provide `SUPABASE_JWT_SECRET` as a server-only secret.
+The backend pins the configured algorithm and rejects tokens with invalid
+signatures, issuer, audience, expiration, not-before time, or user subject.
+Prefer asymmetric signing where available; do not assume the JWKS endpoint
+can validate HS256.
+
+Set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist of exact frontend
+origins. The API uses stateless bearer-token authentication; health probes are
+public and other `/api/v1/**` endpoints require a valid access token.
+The backend separately checks PostgreSQL organisation membership and role;
+JWT authentication alone does not grant organisation access. An authenticated
+user can create an organisation with `POST /api/v1/organisations` and list only
+their own memberships with `GET /api/v1/me/organisations`. The initial roles
+are `OWNER`, `ADMIN`, `ANALYST` and `VIEWER`; roles and owner assignment are
+never accepted from client input.
+`GEMINI_API_KEY` remains a reserved, unused placeholder; do not add a real key
+until that integration is implemented. Workflow and stage states are persisted
+and transition-validated, but there is no workflow execution or AI processing.
+The backend defines a tenant-scoped document storage interface only; no storage
+provider or upload feature is implemented.
 
 The API serves `http://localhost:8080`. Verify it at
 `http://localhost:8080/api/v1/health`.
@@ -70,13 +91,20 @@ npm run dev
 The Vite development server is available at `http://localhost:5173`. The
 frontend health indicator checks the backend using `VITE_API_BASE_URL`;
 configure it in `frontend/.env` to point to a different API origin.
+Authentication also requires `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` from the Supabase project. The anon/publishable key is
+public client configuration; never put a Supabase service-role key or other
+server secret in a `VITE_` variable.
 
 ## Verification
 
-Run the frontend type-check and production build:
+Run the frontend lint, type-check, tests and production build:
 
 ```powershell
 cd frontend
+npm run lint
+npm run typecheck
+npm test
 npm run build
 ```
 
