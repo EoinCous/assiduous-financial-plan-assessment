@@ -90,6 +90,18 @@ public class DocumentController {
                 versionId));
     }
 
+    @PostMapping("/{documentId}/versions/{versionId}/reprocess")
+    public ApiResponse<DocumentCompletionResponse> reprocess(
+            @PathVariable UUID organisationId,
+            @PathVariable UUID documentId,
+            @PathVariable UUID versionId) {
+        return ApiResponse.success(documentService.reprocess(
+                organisationId,
+                authenticatedUserProvider.getRequiredUser().id(),
+                documentId,
+                versionId));
+    }
+
     @GetMapping("/{documentId}/versions/{versionId}/download")
     public ApiResponse<DownloadUrlResponse> getDownloadUrl(
             @PathVariable UUID organisationId,

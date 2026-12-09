@@ -38,8 +38,16 @@ app:
     max-fragments: ${DOCUMENT_PROCESSING_MAX_FRAGMENTS:100000}
     max-characters-per-fragment: ${DOCUMENT_PROCESSING_MAX_FRAGMENT_CHARACTERS:50000}
     max-extracted-text-characters: ${DOCUMENT_PROCESSING_MAX_TEXT_CHARACTERS:5000000}
+    extraction-chunk-characters: ${DOCUMENT_EXTRACTION_CHUNK_CHARACTERS:16000}
+    extraction-chunk-retry-attempts: ${DOCUMENT_EXTRACTION_CHUNK_RETRY_ATTEMPTS:3}
+    extraction-retry-base-delay-ms: ${DOCUMENT_EXTRACTION_RETRY_BASE_DELAY_MS:1000}
     max-ocr-processing-seconds: ${DOCUMENT_OCR_MAX_PROCESSING_SECONDS:120}
     max-ocr-output-characters: ${DOCUMENT_OCR_MAX_OUTPUT_CHARACTERS:1000000}
+    max-ocr-output-pdf-bytes: ${DOCUMENT_OCR_MAX_OUTPUT_PDF_BYTES:104857600}
+    ocr:
+      enabled: ${DOCUMENT_OCR_ENABLED:true}
+      command: ${DOCUMENT_OCR_COMMAND:ocrmypdf}
+      languages: ${DOCUMENT_OCR_LANGUAGES:eng}
   extraction:
     gemini:
       enabled: ${GEMINI_EXTRACTION_ENABLED:false}

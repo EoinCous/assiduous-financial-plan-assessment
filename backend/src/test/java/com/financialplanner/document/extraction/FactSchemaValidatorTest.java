@@ -30,6 +30,8 @@ class FactSchemaValidatorTest {
                 "2025-12-31",
                 "FY2025",
                 null,
+                "FINANCIAL_PERFORMANCE",
+                "REPORTED",
                 fragment.id().toString(),
                 "EUR 123",
                 0.9);
@@ -37,6 +39,33 @@ class FactSchemaValidatorTest {
                 extraction(List.of(candidate)), "fact-schema-v1", List.of(fragment));
 
         assertThat(result.validFacts()).hasSize(1);
+        assertThat(result.failures()).isEmpty();
+    }
+
+    @Test
+    void acceptsMultipleNarrativeAndNumericFactsWithPeriodsAndCurrencyFromOneFragment() {
+        SourceFragment fragment = fragment(
+                "FY2025 revenue was EUR 123 million. Management expects growth to continue.");
+        CandidateFact revenue = candidate(
+                "revenue", "NUMBER", objectMapper.valueToTree(123), "EUR",
+                "EUR 123 million", fragment, "FINANCIAL_PERFORMANCE", "REPORTED");
+        CandidateFact outlook = candidate(
+                "management_growth_outlook",
+                "STRING",
+                objectMapper.valueToTree("expects growth to continue"),
+                null,
+                "Management expects growth to continue.",
+                fragment,
+                "MANAGEMENT_COMMENTARY",
+                "MANAGEMENT_STATED");
+
+        FactValidationResult result = validator.validate(
+                extraction(List.of(revenue, outlook)), "fact-schema-v1", List.of(fragment));
+
+        assertThat(result.validFacts()).hasSize(2);
+        assertThat(result.validFacts())
+                .extracting(fact -> fact.candidate().factType())
+                .containsExactly("REPORTED", "MANAGEMENT_STATED");
         assertThat(result.failures()).isEmpty();
     }
 
@@ -54,6 +83,8 @@ class FactSchemaValidatorTest {
                 "2025-01-01",
                 null,
                 null,
+                "FINANCIAL_PERFORMANCE",
+                "REPORTED",
                 UUID.randomUUID().toString(),
                 "EUR 123",
                 0.9);
@@ -68,6 +99,8 @@ class FactSchemaValidatorTest {
                 "2025-01-01",
                 null,
                 null,
+                "FINANCIAL_PERFORMANCE",
+                "REPORTED",
                 fragment.id().toString(),
                 "Invented evidence",
                 0.9);
@@ -85,6 +118,30 @@ class FactSchemaValidatorTest {
     }
 
     @Test
+    void rejectsValuesNotPresentInEvidenceAndAcceptsCommonNumberFormatting() {
+        SourceFragment fragment = fragment("Revenue was EUR 1,234.50; operating costs were EUR 123,45.");
+        CandidateFact unsupported = candidate(
+                "revenue", "NUMBER", objectMapper.valueToTree(1234), "EUR",
+                "Revenue was EUR 1,234.50", fragment, "FINANCIAL_PERFORMANCE", "REPORTED");
+        CandidateFact groupedNumber = candidate(
+                "revenue", "NUMBER", objectMapper.valueToTree(1234.50), "EUR",
+                "Revenue was EUR 1,234.50", fragment, "FINANCIAL_PERFORMANCE", "REPORTED");
+        CandidateFact decimalComma = candidate(
+                "operating_costs", "NUMBER", objectMapper.valueToTree(123.45), "EUR",
+                "operating costs were EUR 123,45", fragment, "COSTS", "REPORTED");
+
+        FactValidationResult result = validator.validate(
+                extraction(List.of(unsupported, groupedNumber, decimalComma)),
+                "fact-schema-v1",
+                List.of(fragment));
+
+        assertThat(result.validFacts()).hasSize(2);
+        assertThat(result.failures())
+                .extracting(FactValidationFailure::errorCode)
+                .containsExactly("VALUE_NOT_IN_EVIDENCE");
+    }
+
+    @Test
     void rejectsInvalidSchemaVersionAndMismatchedValueType() {
         CandidateFact candidate = new CandidateFact(
                 "revenue",
@@ -97,6 +154,8 @@ class FactSchemaValidatorTest {
                 null,
                 null,
                 null,
+                "FINANCIAL_PERFORMANCE",
+                "REPORTED",
                 UUID.randomUUID().toString(),
                 "value",
                 null);
@@ -131,6 +190,33 @@ class FactSchemaValidatorTest {
     private FactExtractionResult extraction(List<CandidateFact> candidates) {
         return new FactExtractionResult(
                 "MOCK", "fixture", "fact-schema-v1", "TEST", "mock-v1", candidates);
+    }
+
+    private CandidateFact candidate(
+            String name,
+            String type,
+            com.fasterxml.jackson.databind.JsonNode value,
+            String currency,
+            String quote,
+            SourceFragment fragment,
+            String category,
+            String factType) {
+        return new CandidateFact(
+                name,
+                type,
+                value,
+                currency,
+                null,
+                null,
+                "2025-01-01",
+                "2025-12-31",
+                "FY2025",
+                null,
+                category,
+                factType,
+                fragment.id().toString(),
+                quote,
+                0.9);
     }
 
     private static SourceFragment fragment(String text) {

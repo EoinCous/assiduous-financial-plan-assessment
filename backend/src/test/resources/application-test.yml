@@ -10,7 +10,9 @@ spring:
 
 app:
   document-processing:
-    enabled: false
+    enabled: true
+    ocr:
+      enabled: true
   cors:
     allowed-origins:
       - http://localhost:5173

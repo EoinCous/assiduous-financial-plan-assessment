@@ -14,6 +14,9 @@ public interface DocumentProcessingJobRepository extends Repository<DocumentProc
 
     Optional<DocumentProcessingJob> findById(UUID id);
 
+    Optional<DocumentProcessingJob> findByOrganisationIdAndDocumentVersionIdAndJobType(
+            UUID organisationId, UUID documentVersionId, String jobType);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select j from DocumentProcessingJob j

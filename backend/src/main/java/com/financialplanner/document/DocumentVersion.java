@@ -73,6 +73,39 @@ public class DocumentVersion {
     @Column(name = "last_error_code", length = 64)
     private String lastErrorCode;
 
+    @Column(name = "total_pages", nullable = false)
+    private int totalPages;
+
+    @Column(name = "parsed_pages", nullable = false)
+    private int parsedPages;
+
+    @Column(name = "pages_without_text", nullable = false)
+    private int pagesWithoutText;
+
+    @Column(name = "pages_processed_with_ocr", nullable = false)
+    private int pagesProcessedWithOcr;
+
+    @Column(name = "total_chunks", nullable = false)
+    private int totalChunks;
+
+    @Column(name = "processed_chunks", nullable = false)
+    private int processedChunks;
+
+    @Column(name = "failed_chunks", nullable = false)
+    private int failedChunks;
+
+    @Column(name = "facts_generated", nullable = false)
+    private int factsGenerated;
+
+    @Column(name = "facts_accepted", nullable = false)
+    private int factsAccepted;
+
+    @Column(name = "facts_rejected", nullable = false)
+    private int factsRejected;
+
+    @Column(name = "rejection_reasons_json", nullable = false, length = 4000)
+    private String rejectionReasonsJson = "{}";
+
     @Version
     @Column(name = "row_version", nullable = false)
     private long rowVersion;
@@ -182,6 +215,15 @@ public class DocumentVersion {
         processingStatus = DocumentProcessingStatus.REVIEW_REQUIRED;
     }
 
+    public void markPartial() {
+        if (processingStatus != DocumentProcessingStatus.PROCESSING) {
+            throw new IllegalStateException("Only a processing document version can be partially processed.");
+        }
+        processingStatus = DocumentProcessingStatus.PARTIAL;
+        lastErrorCode = "PARTIAL_EXTRACTION";
+        failureReason = "Some extraction chunks failed; review the processing metrics before using these facts.";
+    }
+
     public void markCompleted() {
         if (processingStatus != DocumentProcessingStatus.PROCESSING) {
             throw new IllegalStateException("Only a processing document version can complete.");
@@ -214,6 +256,20 @@ public class DocumentVersion {
         processingStatus = DocumentProcessingStatus.QUEUED;
         lastErrorCode = errorCode;
         failureReason = safeReason.length() > 500 ? safeReason.substring(0, 500) : safeReason;
+    }
+
+    public void queueForReprocessing() {
+        if (processingStatus != DocumentProcessingStatus.REVIEW_REQUIRED
+                && processingStatus != DocumentProcessingStatus.PARTIAL
+                && processingStatus != DocumentProcessingStatus.COMPLETED
+                && processingStatus != DocumentProcessingStatus.FAILED
+                && processingStatus != DocumentProcessingStatus.OCR_REQUIRED) {
+            throw new IllegalStateException("This document version cannot be reprocessed in its current state.");
+        }
+        processingStatus = DocumentProcessingStatus.QUEUED;
+        failureReason = null;
+        lastErrorCode = null;
+        updateProcessingMetrics(DocumentProcessingMetrics.empty());
     }
 
     public void markProcessingFailed(String errorCode, String safeReason) {
@@ -305,5 +361,34 @@ public class DocumentVersion {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public DocumentProcessingMetrics getProcessingMetrics() {
+        return new DocumentProcessingMetrics(
+                totalPages,
+                parsedPages,
+                pagesWithoutText,
+                pagesProcessedWithOcr,
+                totalChunks,
+                processedChunks,
+                failedChunks,
+                factsGenerated,
+                factsAccepted,
+                factsRejected,
+                rejectionReasonsJson);
+    }
+
+    public void updateProcessingMetrics(DocumentProcessingMetrics metrics) {
+        totalPages = metrics.totalPages();
+        parsedPages = metrics.parsedPages();
+        pagesWithoutText = metrics.pagesWithoutText();
+        pagesProcessedWithOcr = metrics.pagesProcessedWithOcr();
+        totalChunks = metrics.totalChunks();
+        processedChunks = metrics.processedChunks();
+        failedChunks = metrics.failedChunks();
+        factsGenerated = metrics.factsGenerated();
+        factsAccepted = metrics.factsAccepted();
+        factsRejected = metrics.factsRejected();
+        rejectionReasonsJson = metrics.rejectionReasonsJson();
     }
 }

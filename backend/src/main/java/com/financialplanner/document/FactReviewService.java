@@ -10,6 +10,7 @@ import com.financialplanner.document.persistence.ExtractedFactRepository;
 import com.financialplanner.document.persistence.FactReviewAction;
 import com.financialplanner.document.persistence.FactReviewHistory;
 import com.financialplanner.document.persistence.FactReviewHistoryRepository;
+import com.financialplanner.document.persistence.FactSourceEvidenceRepository;
 import com.financialplanner.organisation.OrganisationAuthorizationService;
 import com.financialplanner.organisation.OrganisationContext;
 import com.financialplanner.organisation.OrganisationPermission;
@@ -28,6 +29,7 @@ public class FactReviewService {
     private final ExtractedFactRepository factRepository;
     private final DocumentSourceFragmentRepository fragmentRepository;
     private final FactReviewHistoryRepository historyRepository;
+    private final FactSourceEvidenceRepository factSourceEvidenceRepository;
     private final ObjectMapper objectMapper;
 
     public FactReviewService(
@@ -37,6 +39,7 @@ public class FactReviewService {
             ExtractedFactRepository factRepository,
             DocumentSourceFragmentRepository fragmentRepository,
             FactReviewHistoryRepository historyRepository,
+            FactSourceEvidenceRepository factSourceEvidenceRepository,
             ObjectMapper objectMapper) {
         this.authorizationService = authorizationService;
         this.documentRepository = documentRepository;
@@ -44,6 +47,7 @@ public class FactReviewService {
         this.factRepository = factRepository;
         this.fragmentRepository = fragmentRepository;
         this.historyRepository = historyRepository;
+        this.factSourceEvidenceRepository = factSourceEvidenceRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -147,6 +151,9 @@ public class FactReviewService {
                 fact.getPeriodEnd(),
                 fact.getPeriodLabel(),
                 fact.getEntityScope(),
+                fact.getCategory(),
+                fact.getFactType(),
+                "VALIDATED",
                 fact.getEvidenceQuote(),
                 fact.getConfidence(),
                 fact.getExtractionMethod(),
@@ -155,18 +162,37 @@ public class FactReviewService {
                 fact.getReviewedByUserId(),
                 fact.getReviewedAt(),
                 fact.getCreatedAt(),
-                new DocumentFactResponse.SourceAnchorResponse(
-                        fragment.getId(),
-                        fragment.getFormatType(),
-                        fragment.getAnchorType(),
-                        fragment.getPageNumber(),
-                        fragment.getSheetName(),
-                        fragment.getCellReference(),
-                        fragment.getRowNumber(),
-                        fragment.getColumnNumber(),
-                        fragment.getParagraphReference(),
-                        fragment.getContentType(),
-                        fragment.getContentText()));
+                sourceAnchor(fragment),
+                factSourceEvidenceRepository
+                        .findAllByOrganisationIdAndDocumentVersionIdAndFactIdOrderByCreatedAtAsc(
+                                fact.getOrganisationId(), fact.getDocumentVersionId(), fact.getId())
+                        .stream()
+                        .map(evidence -> {
+                            DocumentSourceFragment evidenceFragment = fragmentRepository
+                                    .findByOrganisationIdAndDocumentVersionIdAndId(
+                                            fact.getOrganisationId(),
+                                            fact.getDocumentVersionId(),
+                                            evidence.getSourceFragmentId())
+                                    .orElseThrow(DocumentNotFoundException::new);
+                            return new DocumentFactResponse.AdditionalSourceEvidenceResponse(
+                                    sourceAnchor(evidenceFragment), evidence.getEvidenceQuote());
+                        })
+                        .toList());
+    }
+
+    private static DocumentFactResponse.SourceAnchorResponse sourceAnchor(DocumentSourceFragment fragment) {
+        return new DocumentFactResponse.SourceAnchorResponse(
+                fragment.getId(),
+                fragment.getFormatType(),
+                fragment.getAnchorType(),
+                fragment.getPageNumber(),
+                fragment.getSheetName(),
+                fragment.getCellReference(),
+                fragment.getRowNumber(),
+                fragment.getColumnNumber(),
+                fragment.getParagraphReference(),
+                fragment.getContentType(),
+                fragment.getContentText());
     }
 
     private String correctedValue(ExtractedFact fact, FactReviewRequest request) {

@@ -13,7 +13,7 @@ Product decisions and the planned QA approach are documented in
 - Node.js 20.19+ (or 22.12+) and npm
 - Java 21
 - Maven 3.9+
-- Docker with Docker Compose (only if running PostgreSQL locally)
+- Docker Desktop with the WSL2 backend and Docker Compose (for the containerized backend and local PostgreSQL)
 
 ## Backend setup
 
@@ -71,21 +71,85 @@ reproducible bucket setup and a gated live verification procedure. The frontend
 uses the Supabase SDK signed-upload method; it never receives the privileged
 key. Document metadata, immutable version keys, validation, hashes and queued
 ingestion records are persisted through Flyway. Parser and extraction workers
-are not implemented yet.
+process documents asynchronously. Scanned PDFs use the local OCRmyPDF and
+Tesseract runtime; install and configure it in the backend environment as
+described in [`docs/ocr-setup.md`](docs/ocr-setup.md).
 
 The API serves `http://localhost:8080`. Verify it at
 `http://localhost:8080/api/v1/health`.
 
-### Optional local PostgreSQL
+## Docker development (backend and local PostgreSQL)
 
-Supabase is the intended database; a local database is not required. If you
-choose to use Docker Compose for isolated local database work, set
-`DB_HOST=localhost`, `DB_SSL_MODE=disable`, and appropriate local database
-values in `.env`, then run this from the repository root:
+Docker Compose runs the backend in Linux with Java 21, OCRmyPDF, Tesseract and
+the English OCR language data. The backend container uses the Compose
+PostgreSQL service for application data. This choice is explicit in the
+Compose service configuration and uses `LOCAL_DB_*`; it does not change the
+existing `DB_*` settings used when running the backend directly on the host.
+Supabase Auth JWT verification and Supabase Storage continue to use their
+separate Supabase configuration and credentials.
+The inspected setup and configuration rationale are in
+[`docs/docker-implementation-plan.md`](docs/docker-implementation-plan.md).
+
+Copy `.env.example` to the root `.env` if you have not already done so, then
+set `LOCAL_DB_PASSWORD` to a unique local development password. Configure the
+Supabase JWT issuer, audience and algorithm, and set the JWKS URL for
+asymmetric signing (or the server-only JWT secret for HS256). Set
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for Storage. The service-role
+key, JWT secret, and Gemini API key are runtime-only backend settings; never
+use a `VITE_` prefix or pass secrets as Docker build arguments. Gemini remains
+disabled until explicitly configured.
+
+Build and start both services from the repository root:
 
 ```powershell
-docker compose up -d postgres
+docker compose build backend
+docker compose up -d
+docker compose ps
 ```
+
+The backend listens on port `8080` in the container and is published on
+`BACKEND_HOST_PORT` (default `8080`). PostgreSQL is published only on
+localhost at `LOCAL_DB_HOST_PORT` (default `5432`). Both services have health
+checks; the backend waits for PostgreSQL to become healthy and checks the
+database-backed Actuator readiness endpoint. Flyway applies the existing
+migrations at backend startup.
+
+Inspect service logs or follow the backend logs:
+
+```powershell
+docker compose logs --tail=100 backend postgres
+docker compose logs -f backend
+```
+
+Stop the services and preserve the PostgreSQL data volume:
+
+```powershell
+docker compose down
+```
+
+To deliberately discard the local database and start with an empty volume:
+
+```powershell
+docker compose down --volumes
+```
+
+The second command permanently removes the Compose PostgreSQL data volume.
+Flyway recreates the schema on the next backend start.
+
+Verify OCR tools and the English language data inside the running backend:
+
+```powershell
+docker compose exec backend sh -c 'command -v ocrmypdf && ocrmypdf --version && tesseract --version && tesseract --list-langs | grep -Fx eng'
+```
+
+To run the backend directly on the host instead, keep `DB_*` set to the
+intended PostgreSQL endpoint. For a host-run backend connecting to Compose
+PostgreSQL, set `DB_HOST=localhost`, `DB_PORT` to `LOCAL_DB_HOST_PORT`,
+`DB_NAME=LOCAL_DB_NAME`, `DB_USERNAME=LOCAL_DB_USERNAME`,
+`DB_PASSWORD=LOCAL_DB_PASSWORD`, and `DB_SSL_MODE=disable`. For a host-run
+backend connecting to Supabase PostgreSQL, retain the Supabase `DB_*` values
+and `DB_SSL_MODE=require`. Neither option changes the Compose backend's
+explicit local database configuration.
 
 ## Frontend setup
 

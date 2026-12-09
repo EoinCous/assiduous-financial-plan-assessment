@@ -47,6 +47,7 @@ public class PdfDocumentParser implements DocumentParser {
             PDFTextStripper stripper = new PDFTextStripper();
             List<SourceFragment> fragments = ParserSupport.newFragmentList();
             List<Integer> ocrPages = new ArrayList<>();
+            List<Integer> emptyTextPages = new ArrayList<>();
             for (int pageIndex = 0; pageIndex < document.getNumberOfPages(); pageIndex++) {
                 int pageNumber = pageIndex + 1;
                 stripper.setStartPage(pageNumber);
@@ -65,6 +66,8 @@ public class PdfDocumentParser implements DocumentParser {
                     fragments.add(fragment);
                 } else if (containsImage(document.getPage(pageIndex))) {
                     ocrPages.add(pageNumber);
+                } else {
+                    emptyTextPages.add(pageNumber);
                 }
             }
             if (fragments.isEmpty() && ocrPages.isEmpty()) {
@@ -80,7 +83,9 @@ public class PdfDocumentParser implements DocumentParser {
                     fragments,
                     !ocrPages.isEmpty(),
                     ocrPages,
-                    Map.of("pageCount", Integer.toString(document.getNumberOfPages())),
+                    Map.of(
+                            "pageCount", Integer.toString(document.getNumberOfPages()),
+                            "emptyTextPages", emptyTextPages.toString()),
                     properties);
         } catch (DocumentParsingException exception) {
             throw exception;

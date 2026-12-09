@@ -154,6 +154,10 @@ function FactReviewCard({
           <dt>Financial period</dt>
           <dd>{formatPeriod(fact)}</dd>
         </div>
+        <div>
+          <dt>Category / fact type</dt>
+          <dd>{formatLabel(fact.category)} · {formatLabel(fact.factType)}</dd>
+        </div>
       </dl>
 
       {fact.entityScope && <p className="fact-entity-scope">Scope: {fact.entityScope}</p>}
@@ -172,6 +176,15 @@ function FactReviewCard({
           <FileSearch size={14} />
           Open source
         </button>
+        {fact.additionalSourceEvidence.length > 0 && (
+          <ul className="fact-additional-evidence" aria-label="Additional source evidence">
+            {fact.additionalSourceEvidence.map((evidence) => (
+              <li key={`${evidence.sourceAnchor.fragmentId}:${evidence.evidenceQuote}`}>
+                {formatSourceLocation(evidence.sourceAnchor)}: {evidence.evidenceQuote}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {canReview && !terminal && (
@@ -265,4 +278,23 @@ function formatPeriod(fact: DocumentFact): string {
 
 function formatReviewStatus(status: FactReviewStatus): string {
   return status.replaceAll("_", " ").toLowerCase().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
+}
+
+function formatLabel(value: string): string {
+  return value.replaceAll("_", " ").toLowerCase().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
+}
+
+function formatSourceLocation(anchor: DocumentFact["sourceAnchor"]): string {
+  if (anchor.formatType.toUpperCase() === "PDF") {
+    return anchor.pageNumber ? `Page ${anchor.pageNumber}` : "PDF";
+  }
+  if (anchor.formatType.toUpperCase() === "XLSX") {
+    return [anchor.sheetName, anchor.cellReference].filter(Boolean).join(" · ");
+  }
+  if (anchor.formatType.toUpperCase() === "CSV") {
+    return [anchor.rowNumber && `Row ${anchor.rowNumber}`, anchor.columnNumber && `Column ${anchor.columnNumber}`]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return anchor.paragraphReference ?? "Document source";
 }

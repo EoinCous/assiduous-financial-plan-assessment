@@ -3,6 +3,13 @@ package com.financialplanner.document;
 import com.financialplanner.document.extraction.FactExtractionException;
 import com.financialplanner.document.extraction.FactExtractionRequest;
 import com.financialplanner.document.extraction.FactExtractor;
+import com.financialplanner.document.extraction.ExtractionChunk;
+import com.financialplanner.document.extraction.ExtractionChunker;
+import com.financialplanner.document.extraction.FactExtractionResult;
+import com.financialplanner.document.extraction.FactEvidence;
+import com.financialplanner.document.extraction.FactValidationFailure;
+import com.financialplanner.document.extraction.FactValidationResult;
+import com.financialplanner.document.extraction.ValidatedFact;
 import com.financialplanner.document.extraction.FactSchemaValidator;
 import com.financialplanner.document.ocr.OcrExecutionService;
 import com.financialplanner.document.ocr.OcrProcessingException;
@@ -15,11 +22,14 @@ import com.financialplanner.document.parser.SourceFragment;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +42,7 @@ import org.springframework.stereotype.Component;
 public class DocumentProcessingWorker {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DocumentProcessingWorker.class);
-    private static final String FACT_SCHEMA_VERSION = "fact-schema-v1";
+    private static final String FACT_SCHEMA_VERSION = "fact-schema-v2";
 
     private final UUID workerId = UUID.randomUUID();
     private final Map<UUID, ClaimedDocumentJob> runningJobs = new ConcurrentHashMap<>();
@@ -47,6 +57,7 @@ public class DocumentProcessingWorker {
     private final OcrExecutionService ocrExecutionService;
     private final FactExtractor factExtractor;
     private final FactSchemaValidator factSchemaValidator;
+    private final ExtractionChunker extractionChunker;
     private final TaskExecutor executor;
 
     public DocumentProcessingWorker(
@@ -61,6 +72,7 @@ public class DocumentProcessingWorker {
             OcrExecutionService ocrExecutionService,
             FactExtractor factExtractor,
             FactSchemaValidator factSchemaValidator,
+            ExtractionChunker extractionChunker,
             @Qualifier("documentProcessingExecutor") TaskExecutor executor) {
         this.claimService = claimService;
         this.finalizer = finalizer;
@@ -73,6 +85,7 @@ public class DocumentProcessingWorker {
         this.ocrExecutionService = ocrExecutionService;
         this.factExtractor = factExtractor;
         this.factSchemaValidator = factSchemaValidator;
+        this.extractionChunker = extractionChunker;
         this.executor = executor;
     }
 
@@ -171,9 +184,29 @@ public class DocumentProcessingWorker {
 
         ParsedDocument parsed = parserRegistry.parserFor(validation.detectedMimeType())
                 .parse(version, content);
+        int totalPages = parsePositiveInt(parsed.metadata().get("pageCount"));
+        int directTextPages = parsed.fragments().stream()
+                .map(fragment -> fragment.anchor().pageNumber())
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet())
+                .size();
+        int pagesWithoutText = Math.max(0, totalPages - directTextPages);
+        int pagesProcessedWithOcr = 0;
         if (parsed.requiresOcr()) {
             OcrResult ocrResult = ocrExecutionService.extract(version, content, parsed.ocrPages());
             if (ocrResult.status() == OcrResult.Status.UNAVAILABLE) {
+                persistMetrics(claimed, new DocumentProcessingMetrics(
+                        totalPages,
+                        directTextPages,
+                        pagesWithoutText,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        "{}"));
                 finalizer.complete(
                         claimed,
                         new ProcessingArtifacts(
@@ -191,21 +224,112 @@ public class DocumentProcessingWorker {
                         "OCR could not process the requested pages.",
                         true);
             }
+            pagesProcessedWithOcr = ocrResult.pages().size();
             parsed = appendOcrText(version, parsed, ocrResult.pages());
         }
 
-        var extraction = factExtractor.extract(
-                new FactExtractionRequest(FACT_SCHEMA_VERSION, parsed.fragments()));
-        if (extraction == null || extraction.candidates().size() > processingProperties.getMaxFragments()) {
-            throw new FactExtractionException(
-                    "INVALID_EXTRACTOR_RESPONSE",
-                    "The fact extractor returned more facts than the configured processing limit.",
-                    false);
+        List<ExtractionChunk> chunks = extractionChunker.chunk(
+                parsed.fragments(), processingProperties.getExtractionChunkCharacters());
+        int parsedPages = directTextPages + pagesProcessedWithOcr;
+        Map<String, Integer> rejectionReasons = new LinkedHashMap<>();
+        List<ValidatedFact> validFacts = new ArrayList<>();
+        List<FactValidationFailure> failures = new ArrayList<>();
+        Map<String, Integer> uniqueFacts = new LinkedHashMap<>();
+        int factsGenerated = 0;
+        int failedChunks = 0;
+        int processedChunks = 0;
+        FactExtractionResult extraction = new FactExtractionResult(
+                "NONE", "none", FACT_SCHEMA_VERSION, "AI", "financial-facts-v2", List.of());
+        DocumentProcessingMetrics metrics = new DocumentProcessingMetrics(
+                totalPages,
+                parsedPages,
+                pagesWithoutText,
+                pagesProcessedWithOcr,
+                chunks.size(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                "{}");
+        persistMetrics(claimed, metrics);
+        for (ExtractionChunk chunk : chunks) {
+            try {
+                FactExtractionResult chunkResult = extractChunkWithRetry(
+                        chunk, FACT_SCHEMA_VERSION);
+                if (chunkResult == null
+                        || chunkResult.candidates().size() > processingProperties.getMaxFragments()) {
+                    throw new FactExtractionException(
+                            "INVALID_EXTRACTOR_RESPONSE",
+                            "The fact extractor returned more facts than the configured processing limit.",
+                            false);
+                }
+                extraction = chunkResult;
+                processedChunks++;
+                factsGenerated += chunkResult.candidates().size();
+                FactValidationResult chunkValidation = factSchemaValidator.validate(
+                        chunkResult, FACT_SCHEMA_VERSION, chunk.fragments());
+                chunkValidation.failures().forEach(failure -> {
+                    failures.add(failure);
+                    rejectionReasons.merge(failure.errorCode(), 1, Integer::sum);
+                });
+                for (ValidatedFact fact : chunkValidation.validFacts()) {
+                    String deduplicationKey = deduplicationKey(fact);
+                    Integer existingIndex = uniqueFacts.putIfAbsent(deduplicationKey, validFacts.size());
+                    if (existingIndex == null) {
+                        validFacts.add(fact);
+                    } else {
+                        ValidatedFact existing = validFacts.get(existingIndex);
+                        List<FactEvidence> mergedEvidence = new ArrayList<>(existing.evidence());
+                        for (FactEvidence evidence : fact.evidence()) {
+                            if (!mergedEvidence.contains(evidence)) {
+                                mergedEvidence.add(evidence);
+                            }
+                        }
+                        validFacts.set(existingIndex, new ValidatedFact(
+                                existing.candidate(),
+                                existing.sourceFragmentId(),
+                                existing.periodStart(),
+                                existing.periodEnd(),
+                                mergedEvidence));
+                    }
+                }
+            } catch (FactExtractionException exception) {
+                failedChunks++;
+                rejectionReasons.merge(exception.getErrorCode(), 1, Integer::sum);
+                LOGGER.warn(
+                        "Document extraction chunk failed jobId={} chunkIndex={} errorCode={}",
+                        claimed.jobId(),
+                        chunk.index(),
+                        exception.getErrorCode());
+            } catch (RuntimeException exception) {
+                failedChunks++;
+                rejectionReasons.merge("CHUNK_PROCESSING_FAILED", 1, Integer::sum);
+                LOGGER.warn(
+                        "Document extraction chunk failed jobId={} chunkIndex={} errorCode=CHUNK_PROCESSING_FAILED",
+                        claimed.jobId(),
+                        chunk.index(),
+                        exception);
+            }
+            metrics = new DocumentProcessingMetrics(
+                    totalPages,
+                    parsedPages,
+                    pagesWithoutText,
+                    pagesProcessedWithOcr,
+                    chunks.size(),
+                    processedChunks,
+                    failedChunks,
+                    factsGenerated,
+                    validFacts.size(),
+                    failures.size(),
+                    rejectionReasonsJson(rejectionReasons));
+            persistMetrics(claimed, metrics);
         }
-        var validationResult = factSchemaValidator.validate(
-                extraction, FACT_SCHEMA_VERSION, parsed.fragments());
+        FactValidationResult validationResult = new FactValidationResult(validFacts, failures);
         DocumentProcessingStatus finalStatus;
-        if (validationResult.validFacts().isEmpty() && !validationResult.failures().isEmpty()) {
+        if (failedChunks > 0) {
+            finalStatus = DocumentProcessingStatus.PARTIAL;
+        } else if (validationResult.validFacts().isEmpty() && !validationResult.failures().isEmpty()) {
             finalStatus = DocumentProcessingStatus.FAILED;
         } else if (!validationResult.validFacts().isEmpty()) {
             finalStatus = DocumentProcessingStatus.REVIEW_REQUIRED;
@@ -215,6 +339,86 @@ public class DocumentProcessingWorker {
         finalizer.complete(
                 claimed,
                 new ProcessingArtifacts(parsed, extraction, validationResult, finalStatus));
+    }
+
+    private FactExtractionResult extractChunkWithRetry(ExtractionChunk chunk, String schemaVersion) {
+        FactExtractionException lastFailure = null;
+        for (int attempt = 1; attempt <= processingProperties.getExtractionChunkRetryAttempts(); attempt++) {
+            try {
+                return factExtractor.extract(new FactExtractionRequest(schemaVersion, chunk.fragments()));
+            } catch (FactExtractionException exception) {
+                lastFailure = exception;
+                if (!exception.isRetryable() || attempt == processingProperties.getExtractionChunkRetryAttempts()) {
+                    throw exception;
+                }
+                long delay = Math.min(
+                        processingProperties.getExtractionRetryBaseDelayMs() * (1L << (attempt - 1)),
+                        30000);
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new FactExtractionException(
+                            "EXTRACTION_RETRY_INTERRUPTED",
+                            "Fact extraction was interrupted while waiting to retry.",
+                            true,
+                            interrupted);
+                }
+            }
+        }
+        throw lastFailure;
+    }
+
+    private void persistMetrics(ClaimedDocumentJob claimed, DocumentProcessingMetrics metrics) {
+        int updated = versionRepository.updateProcessingMetrics(
+                claimed.organisationId(),
+                claimed.documentId(),
+                claimed.documentVersionId(),
+                metrics.totalPages(),
+                metrics.parsedPages(),
+                metrics.pagesWithoutText(),
+                metrics.pagesProcessedWithOcr(),
+                metrics.totalChunks(),
+                metrics.processedChunks(),
+                metrics.failedChunks(),
+                metrics.factsGenerated(),
+                metrics.factsAccepted(),
+                metrics.factsRejected(),
+                metrics.rejectionReasonsJson());
+        if (updated != 1) {
+            throw new DocumentNotFoundException();
+        }
+    }
+
+    private static String deduplicationKey(ValidatedFact fact) {
+        var candidate = fact.candidate();
+        return String.join(
+                "\u001f",
+                candidate.factName(),
+                candidate.valueType(),
+                candidate.value().toString(),
+                String.valueOf(candidate.currency()),
+                String.valueOf(candidate.unit()),
+                String.valueOf(candidate.scale()),
+                String.valueOf(candidate.periodStart()),
+                String.valueOf(candidate.periodEnd()),
+                String.valueOf(candidate.periodLabel()),
+                String.valueOf(candidate.entityScope()));
+    }
+
+    private static String rejectionReasonsJson(Map<String, Integer> reasons) {
+        return reasons.entrySet().stream()
+                .map(entry -> "\"" + entry.getKey().replace("\\", "\\\\").replace("\"", "\\\"")
+                        + "\":" + entry.getValue())
+                .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private static int parsePositiveInt(String value) {
+        try {
+            return Math.max(0, Integer.parseInt(value));
+        } catch (RuntimeException exception) {
+            return 0;
+        }
     }
 
     private ParsedDocument appendOcrText(
@@ -260,6 +464,9 @@ public class DocumentProcessingWorker {
                             "ocr", "true")));
         }
         metadata.put("ocr", "available");
+        metadata.put("ocrProcessedPages", pages.stream()
+                .map(page -> Integer.toString(page.pageNumber()))
+                .collect(Collectors.joining(",")));
         return new ParsedDocument(
                 parsed.formatType(),
                 parsed.parserName() + "+ocr",

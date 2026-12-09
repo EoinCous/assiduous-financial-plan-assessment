@@ -15,6 +15,7 @@ public record DocumentVersionSummary(
         UUID uploadedByUserId,
         DocumentProcessingStatus processingStatus,
         String failureReason,
+        DocumentProcessingMetrics processingMetrics,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -31,6 +32,7 @@ public record DocumentVersionSummary(
                 version.getUploadedByUserId(),
                 version.getProcessingStatus(),
                 version.getFailureReason(),
+                version.getProcessingMetrics(),
                 version.getCreatedAt(),
                 version.getUpdatedAt());
     }

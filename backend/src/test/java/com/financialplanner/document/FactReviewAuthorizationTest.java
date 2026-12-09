@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.financialplanner.document.persistence.DocumentSourceFragmentRepository;
 import com.financialplanner.document.persistence.ExtractedFactRepository;
 import com.financialplanner.document.persistence.FactReviewHistoryRepository;
+import com.financialplanner.document.persistence.FactSourceEvidenceRepository;
 import com.financialplanner.organisation.OrganisationAccessDeniedException;
 import com.financialplanner.organisation.OrganisationAuthorizationService;
 import com.financialplanner.organisation.OrganisationPermission;
@@ -37,6 +38,9 @@ class FactReviewAuthorizationTest {
     @Mock
     private FactReviewHistoryRepository historyRepository;
 
+    @Mock
+    private FactSourceEvidenceRepository factSourceEvidenceRepository;
+
     private FactReviewService service;
 
     @BeforeEach
@@ -49,6 +53,7 @@ class FactReviewAuthorizationTest {
                 factRepository,
                 fragmentRepository,
                 historyRepository,
+                factSourceEvidenceRepository,
                 new ObjectMapper());
     }
 
@@ -83,6 +88,7 @@ class FactReviewAuthorizationTest {
                 versionRepository,
                 factRepository,
                 fragmentRepository,
+                factSourceEvidenceRepository,
                 historyRepository);
     }
 }

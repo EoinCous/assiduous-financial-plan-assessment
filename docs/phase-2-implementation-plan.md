@@ -11,19 +11,28 @@ implementation for Slice 3 are in place:
   upload limit.
 - Persistent processing jobs with leases, bounded retries and recovery;
   PDF, XLSX, CSV and DOCX parsers; immutable source fragments; an OCR adapter
-  that explicitly reports image-only PDFs as `OCR_REQUIRED`; validated
-  candidate facts; and auditable fact review.
-- Flyway migrations V4-V7 implement document metadata, processing jobs,
-  parsing/source anchors, facts and review history.
+  using OCRmyPDF/Tesseract for scanned PDFs with `OCR_REQUIRED` when disabled;
+  validated candidate facts; and auditable fact review.
+- Flyway migrations V4-V10 implement document metadata, processing jobs,
+  parsing/source anchors, facts/review history, extraction metrics and
+  classification, and retained evidence for deduplicated facts.
 - The React Documents experience supports organisation-scoped uploads through
   the authenticated Supabase signed-upload client, persisted document status,
   processing polling, secure previews/source evidence, and backend-persisted
   fact review.
+- Fact extraction uses parser-generated source fragments in bounded,
+  independently retried chunks. Per-version progress, accepted/rejected fact
+  counts, rejection reasons and partial-processing status are persisted and
+  shown in the Documents interface. Reprocessing reuses unchanged parser
+  fragments and deduplicates facts while retaining additional evidence.
 
-The full backend suite passed against PostgreSQL 17 and the H2 test profile.
-Frontend tests (37), lint, typecheck and production build passed. A live
-authenticated end-to-end session and the live Supabase Storage verification
-procedure remain separately gated checks.
+The backend suite (90 tests) passes under the H2 test profile. Frontend tests
+(37), lint, typecheck and production build pass. The OCRmyPDF adapter is
+covered with a fake process runner; install the OCRmyPDF/Tesseract runtime and
+complete the documented scanned-PDF smoke test in the target backend
+environment. A live authenticated end-to-end session, production PostgreSQL
+migration check and live Supabase Storage verification remain separately
+gated checks.
 
 ## Purpose and scope
 
@@ -564,19 +573,26 @@ Parser output must include:
 
 ### OCR
 
-`OcrAdapter` is a replaceable implementation. It must return only source
-locations for content it actually produced. OCR availability is a job result,
-not an assumed property of PDFs.
+`OcrAdapter` is a replaceable implementation. The MVP implementation invokes
+OCRmyPDF with Tesseract locally in the backend worker. It returns page text
+only for requested source pages, then the worker creates page anchors from
+those returned page numbers. OCR availability is a job result, not an assumed
+property of PDFs.
 
 - a text PDF may use text layout extraction
 - a scanned PDF must use OCR if enabled and available
-- no OCR available means `OCR_REQUIRED`, never falsely `COMPLETED`
+- OCR intentionally disabled means `OCR_REQUIRED`, never falsely `COMPLETED`
+- enabled OCR with a missing or failed runtime produces a visible processing
+  failure
 - OCR text retains page number and bounded text positions
-- OCR provider/model versions are recorded
-- credentials are backend-only
+- OCR command, language packs and runtime versions are backend deployment
+  configuration; no external OCR credentials are used
+- processing is bounded by the existing OCR timeout plus output size,
+  character and single-worker limits
 
-The first implementation may use a mock OCR adapter in tests and explicitly
-disable OCR by default until a provider and region terms are selected.
+See `docs/ocr-setup.md` for runtime installation, configuration and a smoke
+test. Automated tests use a fake command runner and do not require local
+Tesseract/OCRmyPDF binaries.
 
 ### Parser/OCR dependencies
 
@@ -585,17 +601,18 @@ Proposed libraries are implementation choices subject to compatibility:
 - PDF: Apache PDFBox or equivalent
 - XLSX/DOCX: Apache POI or equivalent
 - CSV: an established streaming parser
-- OCR: Tesseract or a provider-neutral adapter
+- OCR: OCRmyPDF with Tesseract (local runtime)
 
-Do not add dependencies until the format implementation slice; document the
-chosen dependency and licence in the implementation PR.
+OCRmyPDF and Tesseract are system/runtime dependencies, not Maven libraries.
+Install them in the same execution environment as the backend worker.
 
 Tests:
 
 - per-format representative and malformed fixtures
 - text layout and source location fixtures
-- scanned PDF without OCR
-- mock OCR with page anchors
+- scanned PDF extraction through a fake OCRmyPDF command runner
+- valid PDF page anchors and OCR output page-count checks
+- disabled/missing OCR runtime behavior
 - parser timeout/resource exhaustion
 - parser/cross-version isolation
 
@@ -637,6 +654,50 @@ Before persistence:
 Malformed provider output is `FAILED` or rejected facts, not partial silent data.
 Rate limit, timeout and malformed output use bounded retries and safe details.
 
+### Current extraction pipeline and operational metrics
+
+The worker parses the complete supported document, keeps parser-generated
+fragment IDs and anchors, then divides the fragments into character-bounded
+chunks (default 16,000 characters). Long fragments are sliced without changing
+their parser anchor. Chunks are sent independently and sequentially per job;
+the existing bounded document worker limits concurrent jobs. Transient Gemini
+failures are retried with exponential backoff (default three attempts, 1 second
+base delay). A chunk that still fails is counted and the version ends in
+`PARTIAL` if other work completed; it is not shown as fully successful.
+
+The version summary/status responses persist and expose total pages, pages
+parsed, pages with no direct text, pages processed by OCR, total/processed/
+failed chunks, generated/accepted/rejected facts and rejection counts by
+reason. The Documents interface shows this progress alongside the status.
+Metrics are updated as chunks finish. `pagesWithoutText` describes the
+pre-OCR parse, so an OCR-processed page may also be counted there.
+
+The Gemini prompt requests company identity and reporting context, financial
+performance, balance-sheet and cash-flow data, costs, company-specific
+operational drivers, and management commentary. Forecasts and targets are
+classified as management-stated, not historical reported values. Candidate
+facts must cite an existing fragment and verbatim quote; the validator also
+checks the extracted value appears in that quote. Facts repeated across chunks
+or reprocessing runs are deduplicated while distinct source evidence is kept.
+Human corrections remain separate from the original extraction.
+
+Defaults can be adjusted with `DOCUMENT_EXTRACTION_CHUNK_CHARACTERS`,
+`DOCUMENT_EXTRACTION_CHUNK_RETRY_ATTEMPTS` (1-5), and
+`DOCUMENT_EXTRACTION_RETRY_BASE_DELAY_MS`. Chunk size is character-based, not
+model-token-based, and should be evaluated for the approved model before
+production use.
+
+To reprocess an existing version, use the authenticated Documents UI
+**Reprocess** action or call
+`POST /api/v1/organisations/{organisationId}/documents/{documentId}/versions/{versionId}/reprocess`
+with a user authorised for analysis. This reuses the same uploaded version and
+unchanged parser fragments, resets its terminal processing job, and creates no
+new document version. Facts are deduplicated and new source evidence is
+appended, so this operation is safe to repeat and does not require re-uploading
+BLK or Senus. Check the persisted metrics and `PARTIAL` status after processing.
+The operation does not guarantee more facts if the document has no parseable
+text, OCR is unavailable, or the approved extractor is disabled.
+
 Tests:
 
 - valid structured output
@@ -649,6 +710,11 @@ Tests:
 - prompt-injection text
 - provider timeout/rate limit
 - repeat extraction idempotency
+- multiple chunks and cross-page facts
+- multiple facts in a chunk and narrative facts
+- duplicate facts with retained source evidence
+- failed chunk, transient retry and partial-document metrics
+- extracted value absent from the source quote
 
 Acceptance:
 
@@ -656,6 +722,9 @@ Acceptance:
 - no source coordinate is invented
 - extraction schemas are versioned
 - live provider calls are excluded from regular CI
+
+Migrations V8-V10 add persisted processing metrics/`PARTIAL` status,
+financial fact category/type, and additional evidence for deduplicated facts.
 
 ## Slice 6 - Fact review and audit history
 
@@ -938,9 +1007,9 @@ The following require explicit decisions or implementation cleanup:
 3. The Gemini adapter is gated and disabled by default. Exact model, EU
    processing, retention, evaluation baseline and spend limits remain
    unresolved; do not enable it for real documents until approved.
-4. OCR is represented by a replaceable adapter, but no provider is enabled.
-   Image-only PDFs are explicitly `OCR_REQUIRED`; select and approve a
-   provider and processing terms before enabling OCR.
+4. OCRmyPDF/Tesseract is the selected local OCR provider. Install the runtime
+   and approved Tesseract language packs in the backend execution environment;
+   verify CPU, memory and temporary-disk limits for the target deployment.
 5. Supabase Storage is configured by reproducible instructions and the
    backend adapter checks bucket readiness. A live upload/download smoke test
    against an isolated Supabase project remains outstanding.
@@ -961,7 +1030,8 @@ The following require explicit decisions or implementation cleanup:
    file validation.
 5. Complete — add V5 persistent processing jobs and the safe worker/scheduler.
 6. Complete — add PDF, XLSX, CSV and DOCX parsers with source anchors.
-7. Complete — add the OCR interface and explicit unavailable behavior.
+7. Complete — add the OCR interface, local OCRmyPDF/Tesseract adapter, bounded
+   subprocess execution and explicit disabled/unavailable behavior.
 8. Complete — add V6 parse-content/source-fragment migrations and validation.
 9. Complete — add the mock fact extractor and extraction-schema validation.
 10. Complete but disabled — add the optional Gemini adapter; provider approval
@@ -971,15 +1041,15 @@ The following require explicit decisions or implementation cleanup:
 12. Complete — integrate processing/review states with the existing workflow.
 13. Complete — implement the frontend upload, status, preview and fact-review
     experience; frontend tests, lint, typecheck and production build pass.
-14. Complete for automated suites — backend H2 and PostgreSQL tests, parser,
-    database, security, API and frontend checks pass. Still run the gated live
-    Supabase Storage smoke test.
+14. Complete for local automated suites — 90 backend H2 tests and frontend
+    tests, lint, typecheck and production build pass. Still run the production
+    PostgreSQL migration/integration profile and gated live Supabase Storage
+    smoke test.
 
 ## Genuinely necessary questions
 
 1. Should the initial release enforce per-format limits in addition to the
    implemented 20 MiB overall limit?
-2. Is OCR required for the initial release? If so, which provider and
-   processing region/terms are approved?
+2. What additional Tesseract language packs should the MVP deployment support?
 3. What fact taxonomy and unit/currency/period mappings should replace or extend
    the implemented versioned primitive extraction schema, and who approves it?

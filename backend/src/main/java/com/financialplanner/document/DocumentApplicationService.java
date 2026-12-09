@@ -232,6 +232,37 @@ public class DocumentApplicationService {
         return DocumentCompletionResponse.from(version);
     }
 
+    @Transactional
+    public DocumentCompletionResponse reprocess(
+            UUID organisationId, UUID userId, UUID documentId, UUID versionId) {
+        authorizationService.requirePermission(userId, organisationId, OrganisationPermission.ANALYSE);
+        Document document = getDocument(organisationId, documentId);
+        DocumentVersion version = versionRepository.lockByScope(organisationId, documentId, versionId)
+                .orElseThrow(DocumentNotFoundException::new);
+        if (version.getProcessingStatus() != DocumentProcessingStatus.REVIEW_REQUIRED
+                && version.getProcessingStatus() != DocumentProcessingStatus.PARTIAL
+                && version.getProcessingStatus() != DocumentProcessingStatus.COMPLETED
+                && version.getProcessingStatus() != DocumentProcessingStatus.FAILED
+                && version.getProcessingStatus() != DocumentProcessingStatus.OCR_REQUIRED) {
+            throw new DocumentConflictException("This document version cannot be reprocessed in its current state.");
+        }
+        DocumentProcessingJob job = jobRepository
+                .findByOrganisationIdAndDocumentVersionIdAndJobType(
+                        organisationId, versionId, "DOCUMENT_INGESTION")
+                .orElseThrow(DocumentNotFoundException::new);
+        try {
+            job.queueAgain(processingProperties.getMaxAttempts());
+            version.queueForReprocessing();
+        } catch (IllegalStateException exception) {
+            throw new DocumentConflictException("This document version is already being processed.");
+        }
+        jobRepository.save(job);
+        versionRepository.save(version);
+        document.touch();
+        documentRepository.save(document);
+        return DocumentCompletionResponse.from(version);
+    }
+
     @Transactional(readOnly = true)
     public String createDownloadUrl(
             UUID organisationId, UUID userId, UUID documentId, UUID versionId) {

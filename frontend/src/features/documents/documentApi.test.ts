@@ -37,6 +37,19 @@ function completion() {
     duplicateOfVersionId: null,
     failureReason: null,
     lastErrorCode: null,
+    processingMetrics: {
+      totalPages: 0,
+      parsedPages: 0,
+      pagesWithoutText: 0,
+      pagesProcessedWithOcr: 0,
+      totalChunks: 0,
+      processedChunks: 0,
+      failedChunks: 0,
+      factsGenerated: 0,
+      factsAccepted: 0,
+      factsRejected: 0,
+      rejectionReasonsJson: "{}",
+    },
   };
 }
 
@@ -166,7 +179,12 @@ describe("document API", () => {
     const fetcher: typeof fetch = async (input, init) => {
       calls.push({ path: String(input), init });
       const isDownload = String(input).endsWith("/download");
-      const data = isDownload ? { signedUrl: "https://storage.example.test/signed" } : [];
+      const isReprocess = String(input).endsWith("/reprocess");
+      const data = isDownload
+        ? { signedUrl: "https://storage.example.test/signed" }
+        : isReprocess
+          ? completion()
+          : [];
       return new Response(JSON.stringify({ success: true, data, error: null }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -178,15 +196,17 @@ describe("document API", () => {
     await api.listDocuments("org-id", "workflow-id");
     await api.listFacts("org-id", "document-id", "version-id");
     await api.getDownloadUrl("org-id", "document-id", "version-id");
+    await api.reprocessVersion("org-id", "document-id", "version-id");
     await api.reviewFact("org-id", "document-id", "version-id", "fact-id", "CORRECT", 42, "Checked");
 
     expect(calls.map(({ path }) => path)).toEqual([
       "https://api.example.test/api/v1/organisations/org-id/documents?workflowId=workflow-id",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/facts",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/download",
+      "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/reprocess",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/facts/fact-id/review",
     ]);
-    expect(JSON.parse(String(calls[3].init?.body))).toEqual({
+    expect(JSON.parse(String(calls[4].init?.body))).toEqual({
       action: "CORRECT",
       correctedValue: 42,
       reason: "Checked",

@@ -29,6 +29,7 @@ export type DocumentProcessingStatus =
   | "QUEUED"
   | "PROCESSING"
   | "REVIEW_REQUIRED"
+  | "PARTIAL"
   | "COMPLETED"
   | "DUPLICATE"
   | "FAILED"
@@ -82,8 +83,23 @@ export interface DocumentVersion {
   uploadedByUserId: string;
   processingStatus: DocumentProcessingStatus;
   failureReason: string | null;
+  processingMetrics: DocumentProcessingMetrics;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DocumentProcessingMetrics {
+  totalPages: number;
+  parsedPages: number;
+  pagesWithoutText: number;
+  pagesProcessedWithOcr: number;
+  totalChunks: number;
+  processedChunks: number;
+  failedChunks: number;
+  factsGenerated: number;
+  factsAccepted: number;
+  factsRejected: number;
+  rejectionReasonsJson: string;
 }
 
 export interface DocumentSummary {
@@ -124,6 +140,9 @@ export interface DocumentFact {
   periodEnd: string | null;
   periodLabel: string | null;
   entityScope: string | null;
+  category: string;
+  factType: "REPORTED" | "CALCULATED" | "MANAGEMENT_STATED";
+  extractionStatus: string;
   evidenceQuote: string;
   confidence: number | null;
   extractionMethod: string;
@@ -133,6 +152,10 @@ export interface DocumentFact {
   reviewedAt: string | null;
   createdAt: string;
   sourceAnchor: SourceAnchor;
+  additionalSourceEvidence: Array<{
+    sourceAnchor: SourceAnchor;
+    evidenceQuote: string;
+  }>;
 }
 
 export interface SignedUploadClient {
@@ -174,6 +197,11 @@ export interface DocumentsApi {
     versionId: string,
     signal?: AbortSignal,
   ): Promise<string>;
+  reprocessVersion(
+    organisationId: string,
+    documentId: string,
+    versionId: string,
+  ): Promise<DocumentCompletion>;
   reviewFact(
     organisationId: string,
     documentId: string,
@@ -284,6 +312,13 @@ export function createDocumentsApi(
         { signal },
       );
       return response.signedUrl;
+    },
+
+    reprocessVersion(organisationId, documentId, versionId) {
+      return client.post<Record<string, never>, DocumentCompletion>(
+        `${documentBasePath(organisationId)}/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/reprocess`,
+        {},
+      );
     },
 
     reviewFact(organisationId, documentId, versionId, factId, action, correctedValue, reason) {

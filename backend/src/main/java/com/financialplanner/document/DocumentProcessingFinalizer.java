@@ -3,7 +3,9 @@ package com.financialplanner.document;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.financialplanner.document.extraction.FactValidationResult;
+import com.financialplanner.document.extraction.ValidatedFact;
 import com.financialplanner.document.parser.ParsedDocument;
+import com.financialplanner.document.parser.DocumentParsingException;
 import com.financialplanner.document.parser.SourceAnchorValidator;
 import com.financialplanner.document.parser.SourceFragment;
 import com.financialplanner.document.persistence.DocumentContent;
@@ -18,6 +20,8 @@ import com.financialplanner.document.persistence.FactExtractionRun;
 import com.financialplanner.document.persistence.FactExtractionRunRepository;
 import com.financialplanner.document.persistence.FactExtractionValidationFailure;
 import com.financialplanner.document.persistence.FactExtractionValidationFailureRepository;
+import com.financialplanner.document.persistence.FactSourceEvidence;
+import com.financialplanner.document.persistence.FactSourceEvidenceRepository;
 import com.financialplanner.workflow.WorkflowDocumentStageUpdater;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +30,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +51,7 @@ public class DocumentProcessingFinalizer {
     private final FactExtractionRunRepository extractionRunRepository;
     private final ExtractedFactRepository factRepository;
     private final FactExtractionValidationFailureRepository validationFailureRepository;
+    private final FactSourceEvidenceRepository factSourceEvidenceRepository;
     private final WorkflowDocumentStageUpdater workflowUpdater;
     private final SourceAnchorValidator anchorValidator;
     private final ObjectMapper objectMapper;
@@ -61,6 +68,7 @@ public class DocumentProcessingFinalizer {
             FactExtractionRunRepository extractionRunRepository,
             ExtractedFactRepository factRepository,
             FactExtractionValidationFailureRepository validationFailureRepository,
+            FactSourceEvidenceRepository factSourceEvidenceRepository,
             WorkflowDocumentStageUpdater workflowUpdater,
             SourceAnchorValidator anchorValidator,
             ObjectMapper objectMapper,
@@ -75,6 +83,7 @@ public class DocumentProcessingFinalizer {
         this.extractionRunRepository = extractionRunRepository;
         this.factRepository = factRepository;
         this.validationFailureRepository = validationFailureRepository;
+        this.factSourceEvidenceRepository = factSourceEvidenceRepository;
         this.workflowUpdater = workflowUpdater;
         this.anchorValidator = anchorValidator;
         this.objectMapper = objectMapper;
@@ -95,39 +104,64 @@ public class DocumentProcessingFinalizer {
         UUID parseRunId = UUID.randomUUID();
         boolean ocrRequired = artifacts.finalStatus() == DocumentProcessingStatus.OCR_REQUIRED;
         String parseStatus = ocrRequired ? "OCR_REQUIRED" : "COMPLETED";
-        DocumentParseRun parseRun = new DocumentParseRun(
-                parseRunId,
-                claimed.organisationId(),
-                claimed.documentId(),
-                claimed.documentVersionId(),
-                parsed.formatType(),
-                parsed.parserName(),
-                parsed.parserVersion(),
-                parseStatus,
-                ocrRequired,
-                now);
-        parseRunRepository.save(parseRun);
-        contentRepository.save(new DocumentContent(
-                UUID.randomUUID(),
-                claimed.organisationId(),
-                claimed.documentVersionId(),
-                parseRunId,
-                parsed.canonicalText(),
-                toJson(parsed.metadata()),
-                now));
+        List<DocumentSourceFragment> existingFragments = fragmentRepository
+                .findAllByOrganisationIdAndDocumentVersionIdOrderByOrdinalAsc(
+                        claimed.organisationId(), claimed.documentVersionId());
+        Map<UUID, DocumentSourceFragment> existingById = new HashMap<>();
+        existingFragments.forEach(fragment -> existingById.put(fragment.getId(), fragment));
+        for (SourceFragment fragment : parsed.fragments()) {
+            DocumentSourceFragment existing = existingById.get(fragment.id());
+            if (existing != null && !existing.getContentText().equals(fragment.contentText())) {
+                throw new DocumentParsingException(
+                        "SOURCE_FRAGMENT_CHANGED",
+                        "Reprocessing produced different source text for an immutable document version.",
+                        false);
+            }
+        }
+        boolean parsedContentUnchanged = existingFragments.size() == parsed.fragments().size()
+                && parsed.fragments().stream().allMatch(fragment -> existingById.containsKey(fragment.id()));
+        var priorParseRun = parseRunRepository
+                .findTopByOrganisationIdAndDocumentVersionIdOrderByCreatedAtDesc(
+                        claimed.organisationId(), claimed.documentVersionId());
+        if (parsedContentUnchanged && priorParseRun.isPresent()) {
+            parseRunId = priorParseRun.get().getId();
+        } else {
+            parseRunRepository.save(new DocumentParseRun(
+                    parseRunId,
+                    claimed.organisationId(),
+                    claimed.documentId(),
+                    claimed.documentVersionId(),
+                    parsed.formatType(),
+                    parsed.parserName(),
+                    parsed.parserVersion(),
+                    parseStatus,
+                    ocrRequired,
+                    now));
+            contentRepository.save(new DocumentContent(
+                    UUID.randomUUID(),
+                    claimed.organisationId(),
+                    claimed.documentVersionId(),
+                    parseRunId,
+                    parsed.canonicalText(),
+                    toJson(parsed.metadata()),
+                    now));
+        }
+        UUID activeParseRunId = parseRunId;
         List<DocumentSourceFragment> persistedFragments = parsed.fragments().stream()
-                .map(fragment -> toEntity(claimed, parseRunId, fragment, now))
+                .filter(fragment -> !existingById.containsKey(fragment.id()))
+                .map(fragment -> toEntity(claimed, activeParseRunId, fragment, now))
                 .toList();
         if (!persistedFragments.isEmpty()) {
             fragmentRepository.saveAll(persistedFragments);
         }
 
         if (artifacts.extractionResult() != null && artifacts.validationResult() != null) {
-            persistFacts(claimed, parseRunId, artifacts, now);
+            persistFacts(claimed, activeParseRunId, artifacts, now);
         }
         switch (artifacts.finalStatus()) {
             case OCR_REQUIRED -> version.markOcrRequired();
             case REVIEW_REQUIRED -> version.markReviewRequired();
+            case PARTIAL -> version.markPartial();
             case COMPLETED -> version.markCompleted();
             case FAILED -> version.markProcessingFailed(
                     "FACT_VALIDATION_FAILED",
@@ -207,9 +241,20 @@ public class DocumentProcessingFinalizer {
                 runStatus,
                 now));
 
+        Map<String, ExtractedFact> existingFacts = new HashMap<>();
+        factRepository.findAllByOrganisationIdAndDocumentVersionId(
+                        claimed.organisationId(), claimed.documentVersionId())
+                .forEach(fact -> existingFacts.put(existingFactKey(fact), fact));
         for (var fact : validation.validFacts()) {
-            factRepository.save(new ExtractedFact(
-                    UUID.randomUUID(),
+            String factKey = candidateFactKey(fact);
+            ExtractedFact existing = existingFacts.get(factKey);
+            if (existing != null) {
+                saveAdditionalEvidence(claimed, existing, fact, now);
+                continue;
+            }
+            UUID factId = UUID.randomUUID();
+            ExtractedFact newFact = new ExtractedFact(
+                    factId,
                     claimed.organisationId(),
                     claimed.documentId(),
                     claimed.documentVersionId(),
@@ -218,8 +263,12 @@ public class DocumentProcessingFinalizer {
                     toJson(fact.candidate().value()),
                     result.extractionMethod(),
                     result.pipelineVersion(),
-                    now));
+                    now);
+            factRepository.save(newFact);
+            existingFacts.put(factKey, newFact);
+            saveAdditionalEvidence(claimed, newFact, fact, now);
         }
+
         if (!validation.failures().isEmpty()) {
             validationFailureRepository.saveAll(validation.failures().stream()
                     .map(failure -> new FactExtractionValidationFailure(
@@ -231,6 +280,66 @@ public class DocumentProcessingFinalizer {
                             now))
                     .toList());
         }
+    }
+
+    private void saveAdditionalEvidence(
+            ClaimedDocumentJob claimed, ExtractedFact fact, ValidatedFact validated, Instant now) {
+        List<FactSourceEvidence> additionalEvidence = validated.evidence().stream()
+                .filter(evidence -> !evidence.sourceFragmentId().equals(fact.getSourceFragmentId())
+                        || !evidence.evidenceQuote().equals(fact.getEvidenceQuote()))
+                .filter(evidence -> !factSourceEvidenceRepository
+                        .existsByOrganisationIdAndDocumentVersionIdAndFactIdAndSourceFragmentIdAndEvidenceQuote(
+                                claimed.organisationId(),
+                                claimed.documentVersionId(),
+                                fact.getId(),
+                                evidence.sourceFragmentId(),
+                                evidence.evidenceQuote()))
+                .map(evidence -> new FactSourceEvidence(
+                        UUID.randomUUID(),
+                        claimed.organisationId(),
+                        claimed.documentVersionId(),
+                        fact.getId(),
+                        evidence,
+                        now))
+                .toList();
+        if (!additionalEvidence.isEmpty()) {
+            factSourceEvidenceRepository.saveAll(additionalEvidence);
+        }
+    }
+
+    private String existingFactKey(ExtractedFact fact) {
+        return String.join(
+                "\u001f",
+                fact.getFactName(),
+                fact.getValueType(),
+                fact.getOriginalValue(),
+                String.valueOf(fact.getCurrency()),
+                String.valueOf(fact.getUnit()),
+                String.valueOf(fact.getScale()),
+                String.valueOf(fact.getPeriodStart()),
+                String.valueOf(fact.getPeriodEnd()),
+                String.valueOf(fact.getPeriodLabel()),
+                String.valueOf(fact.getEntityScope()),
+                fact.getCategory(),
+                fact.getFactType());
+    }
+
+    private String candidateFactKey(ValidatedFact fact) {
+        var candidate = fact.candidate();
+        return String.join(
+                "\u001f",
+                candidate.factName(),
+                candidate.valueType(),
+                toJson(candidate.value()),
+                String.valueOf(candidate.currency()),
+                String.valueOf(candidate.unit()),
+                String.valueOf(candidate.scale()),
+                String.valueOf(fact.periodStart()),
+                String.valueOf(fact.periodEnd()),
+                String.valueOf(candidate.periodLabel()),
+                String.valueOf(candidate.entityScope()),
+                candidate.category(),
+                candidate.factType());
     }
 
     private DocumentSourceFragment toEntity(

@@ -185,6 +185,8 @@ class DocumentPersistenceIntegrationTest {
                 "2025-12-31",
                 "FY2025",
                 null,
+                "FINANCIAL_PERFORMANCE",
+                "REPORTED",
                 fragmentId.toString(),
                 "Revenue 100",
                 0.9);

@@ -13,6 +13,8 @@ public record CandidateFact(
         String periodEnd,
         String periodLabel,
         String entityScope,
+        String category,
+        String factType,
         String sourceFragmentId,
         String evidenceQuote,
         Double confidence) {

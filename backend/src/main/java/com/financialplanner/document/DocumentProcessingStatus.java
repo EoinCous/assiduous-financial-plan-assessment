@@ -6,6 +6,7 @@ public enum DocumentProcessingStatus {
     QUEUED,
     PROCESSING,
     REVIEW_REQUIRED,
+    PARTIAL,
     COMPLETED,
     DUPLICATE,
     FAILED,

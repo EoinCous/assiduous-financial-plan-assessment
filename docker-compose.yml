@@ -3,18 +3,48 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:-financial_planner}
-      POSTGRES_USER: ${DB_USERNAME:-financial_planner}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${LOCAL_DB_NAME:-financial_planner}
+      POSTGRES_USER: ${LOCAL_DB_USERNAME:-financial_planner}
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in root .env}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${LOCAL_DB_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-financial_planner} -d ${DB_NAME:-financial_planner}"]
+      test: ["CMD-SHELL", "pg_isready -U ${LOCAL_DB_USERNAME:-financial_planner} -d ${LOCAL_DB_NAME:-financial_planner}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: on-failure
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${LOCAL_DB_NAME:-financial_planner}
+      DB_USERNAME: ${LOCAL_DB_USERNAME:-financial_planner}
+      DB_PASSWORD: ${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in root .env}
+      DB_SSL_MODE: disable
+      DOCUMENT_OCR_ENABLED: ${DOCUMENT_OCR_ENABLED:-true}
+      DOCUMENT_OCR_COMMAND: /usr/bin/ocrmypdf
+      DOCUMENT_OCR_LANGUAGES: ${DOCUMENT_OCR_LANGUAGES:-eng}
+    ports:
+      - "${BACKEND_HOST_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
 
 volumes:
   postgres_data:

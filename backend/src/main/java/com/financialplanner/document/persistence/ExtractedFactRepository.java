@@ -16,6 +16,9 @@ public interface ExtractedFactRepository extends Repository<ExtractedFact, UUID>
     List<ExtractedFact> findAllByOrganisationIdAndDocumentIdAndDocumentVersionIdOrderByCreatedAtAsc(
             UUID organisationId, UUID documentId, UUID documentVersionId);
 
+    List<ExtractedFact> findAllByOrganisationIdAndDocumentVersionId(
+            UUID organisationId, UUID documentVersionId);
+
     Optional<ExtractedFact> findByOrganisationIdAndDocumentIdAndDocumentVersionIdAndId(
             UUID organisationId, UUID documentId, UUID documentVersionId, UUID id);
 

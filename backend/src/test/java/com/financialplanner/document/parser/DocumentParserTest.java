@@ -64,6 +64,17 @@ class DocumentParserTest {
     }
 
     @Test
+    void parsesTextFromEveryPageAndReportsPagesWithNoText() throws IOException {
+        ParsedDocument parsed = new PdfDocumentParser(properties).parse(
+                version, pdfWithPages("Revenue 123", "", "Operating profit 45"));
+
+        assertThat(parsed.metadata().get("pageCount")).isEqualTo("3");
+        assertThat(parsed.fragments())
+                .extracting(fragment -> fragment.anchor().pageNumber())
+                .containsExactly(1, 3);
+    }
+
+    @Test
     void imageOnlyPdfRequiresOcrRatherThanReportingSuccessfulTextExtraction() throws IOException {
         ParsedDocument parsed = new PdfDocumentParser(properties).parse(version, imageOnlyPdf());
 
@@ -176,6 +187,27 @@ class DocumentParserTest {
                 stream.newLineAtOffset(25, 700);
                 stream.showText(text);
                 stream.endText();
+            }
+            document.save(output);
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] pdfWithPages(String... texts) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (PDDocument document = new PDDocument()) {
+            for (String text : texts) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                document.addPage(page);
+                if (!text.isEmpty()) {
+                    try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+                        stream.beginText();
+                        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                        stream.newLineAtOffset(25, 700);
+                        stream.showText(text);
+                        stream.endText();
+                    }
+                }
             }
             document.save(output);
         }

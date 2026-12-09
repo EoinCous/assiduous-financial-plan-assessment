@@ -68,6 +68,12 @@ public class ExtractedFact {
     @Column(name = "entity_scope", length = 255, updatable = false)
     private String entityScope;
 
+    @Column(name = "category", nullable = false, length = 32, updatable = false)
+    private String category;
+
+    @Column(name = "fact_type", nullable = false, length = 24, updatable = false)
+    private String factType;
+
     @Column(name = "evidence_quote", nullable = false, updatable = false)
     private String evidenceQuote;
 
@@ -127,6 +133,8 @@ public class ExtractedFact {
         this.periodEnd = validated.periodEnd();
         this.periodLabel = candidate.periodLabel();
         this.entityScope = candidate.entityScope();
+        this.category = candidate.category();
+        this.factType = candidate.factType();
         this.evidenceQuote = candidate.evidenceQuote();
         this.confidence = candidate.confidence() == null
                 ? null
@@ -249,6 +257,14 @@ public class ExtractedFact {
 
     public String getEntityScope() {
         return entityScope;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public String getFactType() {
+        return factType;
     }
 
     public String getEvidenceQuote() {

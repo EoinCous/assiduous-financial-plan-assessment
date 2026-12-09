@@ -39,7 +39,9 @@ public class FactSchemaValidator {
                         candidate,
                         UUID.fromString(candidate.sourceFragmentId()),
                         parseOptionalDate(candidate.periodStart()),
-                        parseOptionalDate(candidate.periodEnd())));
+                        parseOptionalDate(candidate.periodEnd()),
+                        List.of(new FactEvidence(
+                                UUID.fromString(candidate.sourceFragmentId()), candidate.evidenceQuote()))));
             }
         }
         return new FactValidationResult(valid, failures);
@@ -70,6 +72,14 @@ public class FactSchemaValidator {
         validateLength(index, "scale", candidate.scale(), 32, failures);
         validateLength(index, "periodLabel", candidate.periodLabel(), 128, failures);
         validateLength(index, "entityScope", candidate.entityScope(), 255, failures);
+        if (candidate.category() == null || !candidate.category().matches(
+                "COMPANY_INFORMATION|FINANCIAL_PERFORMANCE|BALANCE_SHEET|CASH_FLOW|OPERATIONS|COSTS|MANAGEMENT_COMMENTARY|OTHER")) {
+            failure(failures, index, "category", "INVALID_FACT_CATEGORY", "The fact category is invalid.");
+        }
+        if (candidate.factType() == null
+                || !candidate.factType().matches("REPORTED|CALCULATED|MANAGEMENT_STATED")) {
+            failure(failures, index, "factType", "INVALID_FACT_TYPE", "The fact type is invalid.");
+        }
         if (candidate.confidence() != null
                 && (!Double.isFinite(candidate.confidence())
                         || candidate.confidence() < 0
@@ -93,6 +103,7 @@ public class FactSchemaValidator {
                     "The fact references a fragment outside this document version.");
         }
         validateEvidence(index, candidate.evidenceQuote(), fragment, failures);
+        validateValueSupport(index, candidate, failures);
     }
 
     private static boolean valueMatches(String valueType, com.fasterxml.jackson.databind.JsonNode value) {
@@ -150,6 +161,53 @@ public class FactSchemaValidator {
             failure(failures, index, "evidenceQuote", "EVIDENCE_NOT_IN_SOURCE",
                     "The evidence quote does not match the referenced source fragment.");
         }
+    }
+
+    private static void validateValueSupport(
+            int index, CandidateFact candidate, List<FactValidationFailure> failures) {
+        if (candidate.valueType() == null
+                || candidate.value() == null
+                || !valueMatches(candidate.valueType(), candidate.value())) {
+            return;
+        }
+        String quote = normalize(candidate.evidenceQuote() == null ? "" : candidate.evidenceQuote())
+                .toLowerCase(java.util.Locale.ROOT);
+        boolean supported = switch (candidate.valueType()) {
+            case "NUMBER" -> containsNumber(candidate.value().decimalValue(), quote);
+            case "STRING" -> quote.contains(normalize(candidate.value().asText())
+                    .toLowerCase(java.util.Locale.ROOT));
+            case "BOOLEAN" -> quote.contains(candidate.value().asText().toLowerCase(java.util.Locale.ROOT));
+            default -> false;
+        };
+        if (!supported) {
+            failure(failures, index, "value", "VALUE_NOT_IN_EVIDENCE",
+                    "The extracted value does not appear in the supporting source quote.");
+        }
+    }
+
+    private static boolean containsNumber(BigDecimal value, String quote) {
+        BigDecimal expected = value.stripTrailingZeros();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("-?\\d+(?:[.,]\\d+)*")
+                .matcher(quote);
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (token.contains(".")) {
+                token = token.replace(",", "");
+            } else if (token.matches("-?\\d{1,3}(,\\d{3})+")) {
+                token = token.replace(",", "");
+            } else {
+                token = token.replace(',', '.');
+            }
+            try {
+                if (new BigDecimal(token).compareTo(expected) == 0) {
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {
+                // Skip malformed numeric runs; the parser still validates the full source quote.
+            }
+        }
+        return false;
     }
 
     private static String normalize(String text) {

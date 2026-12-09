@@ -3,6 +3,7 @@ package com.financialplanner.document;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -24,7 +25,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import static org.mockito.ArgumentMatchers.anyLong;
 
 class DocumentApplicationServiceTest {
 
@@ -300,6 +300,65 @@ class DocumentApplicationServiceTest {
         assertThatThrownBy(() -> service.createDownloadUrl(organisationId, userId, documentId, versionId))
                 .isInstanceOf(OrganisationAccessDeniedException.class);
         verifyNoInteractions(documentRepository, versionRepository, storage);
+    }
+
+    @Test
+    void reprocessRequiresAnalysePermissionBeforeReadingDocumentState() {
+        UUID organisationId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID documentId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        doThrow(new OrganisationAccessDeniedException()).when(authorizationService)
+                .requirePermission(userId, organisationId, OrganisationPermission.ANALYSE);
+
+        assertThatThrownBy(() -> service.reprocess(organisationId, userId, documentId, versionId))
+                .isInstanceOf(OrganisationAccessDeniedException.class);
+        verifyNoInteractions(documentRepository, versionRepository, jobRepository);
+    }
+
+    @Test
+    void reprocessQueuesTheExistingVersionAndJobWithoutCreatingANewVersion() {
+        UUID organisationId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Document document = Document.create(organisationId, null, "Data", userId);
+        UUID versionId = UUID.randomUUID();
+        DocumentVersion version = DocumentVersion.create(
+                versionId,
+                organisationId,
+                document.getId(),
+                1,
+                "data.csv",
+                "text/csv",
+                3,
+                "company-documents",
+                new StorageKey(organisationId, document.getId(), versionId, UUID.randomUUID()).value(),
+                userId,
+                "upload-key-reprocess");
+        version.markQueued("text/csv", "e".repeat(64));
+        version.markProcessing();
+        version.markReviewRequired();
+        DocumentProcessingJob job =
+                DocumentProcessingJob.queued(organisationId, document.getId(), versionId, 4);
+        UUID workerId = UUID.randomUUID();
+        job.claim(workerId, java.time.Instant.now(), Duration.ofMinutes(1));
+        job.complete(workerId, java.time.Instant.now());
+        when(documentRepository.findByIdAndOrganisationId(document.getId(), organisationId))
+                .thenReturn(Optional.of(document));
+        when(versionRepository.lockByScope(organisationId, document.getId(), versionId))
+                .thenReturn(Optional.of(version));
+        when(jobRepository.findByOrganisationIdAndDocumentVersionIdAndJobType(
+                        organisationId, versionId, "DOCUMENT_INGESTION"))
+                .thenReturn(Optional.of(job));
+
+        DocumentCompletionResponse response =
+                service.reprocess(organisationId, userId, document.getId(), versionId);
+
+        assertThat(response.processingStatus()).isEqualTo(DocumentProcessingStatus.QUEUED);
+        assertThat(version.getVersionNumber()).isEqualTo(1);
+        assertThat(job.getStatus()).isEqualTo(DocumentProcessingJobStatus.QUEUED);
+        verify(authorizationService).requirePermission(userId, organisationId, OrganisationPermission.ANALYSE);
+        verify(versionRepository).save(version);
+        verify(jobRepository).save(job);
     }
 
     private static DocumentUploadRequest request(

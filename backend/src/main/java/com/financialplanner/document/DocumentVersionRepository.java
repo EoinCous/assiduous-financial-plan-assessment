@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DocumentVersionRepository extends Repository<DocumentVersion, UUID> {
 
@@ -24,6 +26,41 @@ public interface DocumentVersionRepository extends Repository<DocumentVersion, U
 
     Optional<DocumentVersion> findByOrganisationIdAndDocumentIdAndId(
             UUID organisationId, UUID documentId, UUID id);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update DocumentVersion v set
+              v.totalPages = :totalPages,
+              v.parsedPages = :parsedPages,
+              v.pagesWithoutText = :pagesWithoutText,
+              v.pagesProcessedWithOcr = :pagesProcessedWithOcr,
+              v.totalChunks = :totalChunks,
+              v.processedChunks = :processedChunks,
+              v.failedChunks = :failedChunks,
+              v.factsGenerated = :factsGenerated,
+              v.factsAccepted = :factsAccepted,
+              v.factsRejected = :factsRejected,
+              v.rejectionReasonsJson = :rejectionReasonsJson
+            where v.organisationId = :organisationId
+              and v.documentId = :documentId
+              and v.id = :versionId
+            """)
+    int updateProcessingMetrics(
+            @Param("organisationId") UUID organisationId,
+            @Param("documentId") UUID documentId,
+            @Param("versionId") UUID versionId,
+            @Param("totalPages") int totalPages,
+            @Param("parsedPages") int parsedPages,
+            @Param("pagesWithoutText") int pagesWithoutText,
+            @Param("pagesProcessedWithOcr") int pagesProcessedWithOcr,
+            @Param("totalChunks") int totalChunks,
+            @Param("processedChunks") int processedChunks,
+            @Param("failedChunks") int failedChunks,
+            @Param("factsGenerated") int factsGenerated,
+            @Param("factsAccepted") int factsAccepted,
+            @Param("factsRejected") int factsRejected,
+            @Param("rejectionReasonsJson") String rejectionReasonsJson);
 
     Optional<DocumentVersion> findFirstByOrganisationIdAndDocumentIdAndSha256AndIdNot(
             UUID organisationId, UUID documentId, String sha256, UUID id);

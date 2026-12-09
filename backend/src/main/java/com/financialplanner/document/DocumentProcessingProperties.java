@@ -19,8 +19,12 @@ public class DocumentProcessingProperties {
     private int maxFragments = 100000;
     private int maxCharactersPerFragment = 50000;
     private int maxExtractedTextCharacters = 5000000;
+    private int extractionChunkCharacters = 16000;
+    private int extractionChunkRetryAttempts = 3;
+    private long extractionRetryBaseDelayMs = 1000;
     private long maxOcrProcessingSeconds = 120;
     private int maxOcrOutputCharacters = 1000000;
+    private long maxOcrOutputPdfBytes = 104857600;
 
     @PostConstruct
     void validate() {
@@ -35,8 +39,13 @@ public class DocumentProcessingProperties {
                 || maxFragments < 1
                 || maxCharactersPerFragment < 1
                 || maxExtractedTextCharacters < maxCharactersPerFragment
+                || extractionChunkCharacters < 1000
+                || extractionChunkRetryAttempts < 1
+                || extractionChunkRetryAttempts > 5
+                || extractionRetryBaseDelayMs < 1
                 || maxOcrProcessingSeconds < 1
-                || maxOcrOutputCharacters < 1) {
+                || maxOcrOutputCharacters < 1
+                || maxOcrOutputPdfBytes < 1) {
             throw new IllegalArgumentException("Document processing limits are invalid.");
         }
     }
@@ -129,6 +138,30 @@ public class DocumentProcessingProperties {
         this.maxExtractedTextCharacters = maxExtractedTextCharacters;
     }
 
+    public int getExtractionChunkCharacters() {
+        return extractionChunkCharacters;
+    }
+
+    public void setExtractionChunkCharacters(int extractionChunkCharacters) {
+        this.extractionChunkCharacters = extractionChunkCharacters;
+    }
+
+    public int getExtractionChunkRetryAttempts() {
+        return extractionChunkRetryAttempts;
+    }
+
+    public void setExtractionChunkRetryAttempts(int extractionChunkRetryAttempts) {
+        this.extractionChunkRetryAttempts = extractionChunkRetryAttempts;
+    }
+
+    public long getExtractionRetryBaseDelayMs() {
+        return extractionRetryBaseDelayMs;
+    }
+
+    public void setExtractionRetryBaseDelayMs(long extractionRetryBaseDelayMs) {
+        this.extractionRetryBaseDelayMs = extractionRetryBaseDelayMs;
+    }
+
     public long getMaxOcrProcessingSeconds() {
         return maxOcrProcessingSeconds;
     }
@@ -143,5 +176,13 @@ public class DocumentProcessingProperties {
 
     public void setMaxOcrOutputCharacters(int maxOcrOutputCharacters) {
         this.maxOcrOutputCharacters = maxOcrOutputCharacters;
+    }
+
+    public long getMaxOcrOutputPdfBytes() {
+        return maxOcrOutputPdfBytes;
+    }
+
+    public void setMaxOcrOutputPdfBytes(long maxOcrOutputPdfBytes) {
+        this.maxOcrOutputPdfBytes = maxOcrOutputPdfBytes;
     }
 }

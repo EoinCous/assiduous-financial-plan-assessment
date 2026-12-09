@@ -554,8 +554,9 @@ tests on PostgreSQL, API contract/error tests.
 - Create private Supabase Storage bucket and upload authorization/size limits.
 - Add document metadata, content hash, file validation, versioning and
   processing status.
-- Add pluggable parser/OCR adapter for the selected MVP formats and a mock
-  implementation for tests. Persist extracted facts with source locations.
+- Add pluggable parsers and an OCRmyPDF/Tesseract adapter for scanned PDFs,
+  with a mock implementation for tests. Persist extracted facts with source
+  locations.
 - Add document/workflow APIs and frontend upload, progress, preview and fact
   review.
 
@@ -563,11 +564,12 @@ tests on PostgreSQL, API contract/error tests.
 
 **Acceptance:** a supported file can be uploaded, processed asynchronously,
 retrieved only by its organisation, reviewed and corrected; each accepted
-fact opens a valid page/table/cell source; unsupported files fail visibly.
+fact opens a valid page/table/cell source; scanned PDF pages are OCR-processed
+with page-accurate evidence; unsupported files fail visibly.
 
 **Tests:** parser fixtures, malformed/oversized file tests, upload authorization,
-storage isolation, retry/idempotency, extraction-schema and source-anchor
-tests.
+storage isolation, retry/idempotency, OCR page-anchor tests,
+extraction-schema and source-anchor tests.
 
 ### Phase 3 — Assumptions and approval gates
 

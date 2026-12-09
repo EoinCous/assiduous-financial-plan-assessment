@@ -139,6 +139,7 @@ public class DocumentProcessingJob {
                 || lockExpiresAt == null || lockExpiresAt.isAfter(now)) {
             throw new IllegalStateException("The processing job has no expired lease.");
         }
+
         lastErrorCode = "WORKER_LEASE_EXPIRED";
         clearLease();
         updatedAt = now;
@@ -150,6 +151,24 @@ public class DocumentProcessingJob {
         status = DocumentProcessingJobStatus.RETRY_WAIT;
         nextAttemptAt = now.plus(retryDelay);
         return true;
+    }
+
+    public void queueAgain(int newMaxAttempts) {
+        if (status != DocumentProcessingJobStatus.COMPLETED
+                && status != DocumentProcessingJobStatus.FAILED) {
+            throw new IllegalStateException("Only a terminal processing job can be queued again.");
+        }
+        if (newMaxAttempts < 1) {
+            throw new IllegalArgumentException("The job must allow at least one processing attempt.");
+        }
+        status = DocumentProcessingJobStatus.QUEUED;
+        attemptCount = 0;
+        maxAttempts = newMaxAttempts;
+        nextAttemptAt = Instant.now();
+        lastErrorCode = null;
+        completedAt = null;
+        startedAt = null;
+        updatedAt = Instant.now();
     }
 
     private void requireLeaseOwner(UUID workerId) {

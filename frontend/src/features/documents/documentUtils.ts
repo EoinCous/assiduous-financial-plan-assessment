@@ -67,6 +67,7 @@ export function formatDocumentStatus(status: DocumentProcessingStatus): string {
     QUEUED: "Queued for processing",
     PROCESSING: "Processing",
     REVIEW_REQUIRED: "Review required",
+    PARTIAL: "Partially processed",
     COMPLETED: "Completed",
     DUPLICATE: "Duplicate",
     FAILED: "Failed",

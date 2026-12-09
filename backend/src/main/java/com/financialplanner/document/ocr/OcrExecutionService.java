@@ -46,8 +46,14 @@ public class OcrExecutionService {
             throw new OcrProcessingException(
                     "OCR_PROCESSING_INTERRUPTED", "OCR processing was interrupted.", true, exception);
         } catch (java.util.concurrent.ExecutionException exception) {
+            if (exception.getCause() instanceof OcrProcessingException ocrException) {
+                throw ocrException;
+            }
             throw new OcrProcessingException(
-                    "OCR_PROCESSING_FAILED", "OCR could not process the requested pages.", true);
+                    "OCR_PROCESSING_FAILED",
+                    "OCR could not process the requested pages.",
+                    true,
+                    exception.getCause());
         }
     }
 

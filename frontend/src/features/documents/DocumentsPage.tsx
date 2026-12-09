@@ -81,6 +81,7 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
         document.versions
           .filter((version) =>
             version.processingStatus === "REVIEW_REQUIRED"
+            || version.processingStatus === "PARTIAL"
             || version.processingStatus === "COMPLETED")
           .map((version) => ({ documentId: document.id, versionId: version.id })),
       );
@@ -253,6 +254,16 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
     }
   }
 
+  async function reprocessVersion(document: DocumentSummary, version: DocumentVersion) {
+    try {
+      await api.reprocessVersion(document.organisationId, document.id, version.id);
+      setLoadError(null);
+      await loadDocuments();
+    } catch (error) {
+      setLoadError(getApiErrorMessage(error));
+    }
+  }
+
   function closePreview() {
     previewRequestId.current += 1;
     setPreview(null);
@@ -353,6 +364,7 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
                   closePreview();
                   setSelectedReviewKey(versionKey(document.id, version.id));
                 }}
+                onReprocess={(version) => void reprocessVersion(document, version)}
                 canUpload={canAnalyse}
                 onNewVersion={() => {
                   closePreview();
@@ -400,6 +412,7 @@ interface DocumentListItemProps {
   canUpload: boolean;
   onPreview(version: DocumentVersion): void;
   onReview(version: DocumentVersion): void;
+  onReprocess(version: DocumentVersion): void;
   onNewVersion(): void;
 }
 
@@ -411,6 +424,7 @@ function DocumentListItem({
   canUpload,
   onPreview,
   onReview,
+  onReprocess,
   onNewVersion,
 }: DocumentListItemProps) {
   const latest = getLatestVersion(document.versions);
@@ -454,6 +468,7 @@ function DocumentListItem({
                   {version.failureReason && (
                     <span className="document-inline-error">{version.failureReason}</span>
                   )}
+                  <ProcessingMetrics metrics={version.processingMetrics} />
                   {version.processingStatus === "OCR_REQUIRED" && (
                     <span className="document-inline-error">
                       This file needs OCR, which is not currently available.
@@ -495,6 +510,11 @@ function DocumentListItem({
                       Add version
                     </button>
                   )}
+                  {canUpload && ["REVIEW_REQUIRED", "PARTIAL", "COMPLETED", "FAILED", "OCR_REQUIRED"].includes(version.processingStatus) && (
+                    <button className="text-button" type="button" onClick={() => onReprocess(version)}>
+                      Reprocess
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -503,6 +523,45 @@ function DocumentListItem({
       )}
     </article>
   );
+}
+
+function ProcessingMetrics({
+  metrics,
+}: {
+  metrics: DocumentVersion["processingMetrics"];
+}) {
+  const failures = Object.entries(parseRejectionReasons(metrics.rejectionReasonsJson));
+  return (
+    <details className="document-processing-metrics">
+      <summary>Processing details</summary>
+      <span>
+        Pages {metrics.parsedPages}/{metrics.totalPages} parsed · {metrics.pagesWithoutText} without text ·
+        {" "}{metrics.pagesProcessedWithOcr} OCR · Chunks {metrics.processedChunks}/{metrics.totalChunks}
+        {" "}(failed {metrics.failedChunks}) · Facts {metrics.factsAccepted} accepted,
+        {" "}{metrics.factsRejected} rejected
+      </span>
+      {failures.length > 0 && (
+        <ul aria-label="Fact rejection reasons">
+          {failures.map(([reason, count]) => <li key={reason}>{reason}: {count}</li>)}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+function parseRejectionReasons(value: string): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return Object.fromEntries(
+        Object.entries(parsed).filter((entry): entry is [string, number] =>
+          typeof entry[1] === "number" && Number.isInteger(entry[1]) && entry[1] > 0),
+      );
+    }
+  } catch {
+    return {};
+  }
+  return {};
 }
 
 function versionKey(documentId: string, versionId: string): string {

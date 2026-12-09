@@ -74,4 +74,8 @@ public class DocumentParseRun {
         this.createdAt = now;
         this.completedAt = now;
     }
+
+    public UUID getId() {
+        return id;
+    }
 }

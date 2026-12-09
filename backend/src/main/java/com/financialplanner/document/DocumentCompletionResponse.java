@@ -11,7 +11,8 @@ public record DocumentCompletionResponse(
         String sha256,
         UUID duplicateOfVersionId,
         String failureReason,
-        String lastErrorCode) {
+        String lastErrorCode,
+        DocumentProcessingMetrics processingMetrics) {
 
     public static DocumentCompletionResponse from(DocumentVersion version) {
         return new DocumentCompletionResponse(
@@ -23,6 +24,7 @@ public record DocumentCompletionResponse(
                 version.getSha256(),
                 version.getDuplicateOfVersionId(),
                 version.getFailureReason(),
-                version.getLastErrorCode());
+                version.getLastErrorCode(),
+                version.getProcessingMetrics());
     }
 }
