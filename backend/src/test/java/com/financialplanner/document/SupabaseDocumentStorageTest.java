@@ -92,6 +92,26 @@ class SupabaseDocumentStorageTest {
     }
 
     @Test
+    void deletesObjectWhenSupabaseReturnsArrayResponse() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/storage/v1/bucket/company-documents", exchange -> respond(exchange, 200, """
+                {"public":false,"file_size_limit":1024,"allowed_mime_types":["text/csv"]}
+                """));
+        StorageKey key = new StorageKey(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        server.createContext("/storage/v1/object/company-documents", exchange -> {
+            assertThat(exchange.getRequestMethod()).isEqualTo("DELETE");
+            assertThat(new ObjectMapper().readTree(exchange.getRequestBody()).get("prefixes"))
+                    .isEqualTo(new ObjectMapper().valueToTree(List.of(key.value())));
+            respond(exchange, 200, """
+                    [{"name":"deleted-object","bucket_id":"company-documents"}]
+                    """);
+        });
+        server.start();
+
+        assertThat(storage(serverBaseUrl(), "server-secret").delete(key)).isTrue();
+    }
+
+    @Test
     void rejectsAbsentPrivilegedConfigurationWithoutNetworkAccess() {
         SupabaseDocumentStorage storage = storage("", "");
         assertThatThrownBy(() -> storage.createSignedUpload(

@@ -141,7 +141,7 @@ class DocumentApplicationServiceTest {
                 "upload-key-replay");
         when(versionRepository.findByOrganisationIdAndIdempotencyKey(organisationId, "upload-key-replay"))
                 .thenReturn(Optional.of(version));
-        when(documentRepository.findByIdAndOrganisationId(document.getId(), organisationId))
+        when(documentRepository.lockByIdAndOrganisationId(document.getId(), organisationId))
                 .thenReturn(Optional.of(document));
         when(storage.createSignedUpload(any(), any(), anyLong(), any(Duration.class)))
                 .thenReturn(new DocumentStorage.SignedUploadCapability(
@@ -182,7 +182,7 @@ class DocumentApplicationServiceTest {
                 new StorageKey(organisationId, documentId, versionId, UUID.randomUUID()).value(),
                 userId,
                 "upload-key-123");
-        when(documentRepository.findByIdAndOrganisationId(documentId, organisationId))
+        when(documentRepository.lockByIdAndOrganisationId(documentId, organisationId))
                 .thenReturn(Optional.of(document));
         when(versionRepository.lockByScope(organisationId, documentId, versionId))
                 .thenReturn(Optional.of(version));
@@ -236,7 +236,7 @@ class DocumentApplicationServiceTest {
                 userId,
                 "upload-key-123");
         earlierVersion.markQueued("text/csv", hash);
-        when(documentRepository.findByIdAndOrganisationId(documentId, organisationId))
+        when(documentRepository.lockByIdAndOrganisationId(documentId, organisationId))
                 .thenReturn(Optional.of(document));
         when(versionRepository.lockByScope(organisationId, documentId, versionId))
                 .thenReturn(Optional.of(version));
@@ -273,7 +273,7 @@ class DocumentApplicationServiceTest {
                 new StorageKey(organisationId, documentId, versionId, UUID.randomUUID()).value(),
                 userId,
                 "upload-key-789");
-        when(documentRepository.findByIdAndOrganisationId(documentId, organisationId))
+        when(documentRepository.lockByIdAndOrganisationId(documentId, organisationId))
                 .thenReturn(Optional.of(document));
         when(versionRepository.lockByScope(organisationId, documentId, versionId))
                 .thenReturn(Optional.of(version));
@@ -342,7 +342,7 @@ class DocumentApplicationServiceTest {
         UUID workerId = UUID.randomUUID();
         job.claim(workerId, java.time.Instant.now(), Duration.ofMinutes(1));
         job.complete(workerId, java.time.Instant.now());
-        when(documentRepository.findByIdAndOrganisationId(document.getId(), organisationId))
+        when(documentRepository.lockByIdAndOrganisationId(document.getId(), organisationId))
                 .thenReturn(Optional.of(document));
         when(versionRepository.lockByScope(organisationId, document.getId(), versionId))
                 .thenReturn(Optional.of(version));

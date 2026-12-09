@@ -180,10 +180,13 @@ describe("document API", () => {
       calls.push({ path: String(input), init });
       const isDownload = String(input).endsWith("/download");
       const isReprocess = String(input).endsWith("/reprocess");
+      const isDelete = init?.method === "DELETE";
       const data = isDownload
         ? { signedUrl: "https://storage.example.test/signed" }
         : isReprocess
           ? completion()
+          : isDelete
+            ? { documentId: "document-id", lifecycleStatus: "DELETION_PENDING", errorCode: null }
           : [];
       return new Response(JSON.stringify({ success: true, data, error: null }), {
         status: 200,
@@ -197,6 +200,7 @@ describe("document API", () => {
     await api.listFacts("org-id", "document-id", "version-id");
     await api.getDownloadUrl("org-id", "document-id", "version-id");
     await api.reprocessVersion("org-id", "document-id", "version-id");
+    await api.deleteDocument("document-id");
     await api.reviewFact("org-id", "document-id", "version-id", "fact-id", "CORRECT", 42, "Checked");
 
     expect(calls.map(({ path }) => path)).toEqual([
@@ -204,9 +208,11 @@ describe("document API", () => {
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/facts",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/download",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/reprocess",
+      "https://api.example.test/api/v1/documents/document-id",
       "https://api.example.test/api/v1/organisations/org-id/documents/document-id/versions/version-id/facts/fact-id/review",
     ]);
-    expect(JSON.parse(String(calls[4].init?.body))).toEqual({
+    expect(calls[4].init?.method).toBe("DELETE");
+    expect(JSON.parse(String(calls[5].init?.body))).toEqual({
       action: "CORRECT",
       correctedValue: 42,
       reason: "Checked",

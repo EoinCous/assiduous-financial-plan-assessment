@@ -2,6 +2,8 @@ package com.financialplanner.document;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -19,14 +21,21 @@ public class Document {
     @Column(name = "organisation_id", nullable = false, updatable = false)
     private UUID organisationId;
 
-    @Column(name = "workflow_id", updatable = false)
+    @Column(name = "workflow_id")
     private UUID workflowId;
 
     @Column(name = "display_name", nullable = false, length = 255)
     private String displayName;
 
-    @Column(name = "created_by_user_id", nullable = false, updatable = false)
+    @Column(name = "created_by_user_id")
     private UUID createdByUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lifecycle_status", nullable = false, length = 24)
+    private DocumentLifecycleStatus lifecycleStatus = DocumentLifecycleStatus.ACTIVE;
+
+    @Column(name = "deletion_error_code", length = 64)
+    private String deletionErrorCode;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -103,6 +112,14 @@ public class Document {
         return createdByUserId;
     }
 
+    public DocumentLifecycleStatus getLifecycleStatus() {
+        return lifecycleStatus;
+    }
+
+    public String getDeletionErrorCode() {
+        return deletionErrorCode;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -113,5 +130,33 @@ public class Document {
 
     public void touch() {
         updatedAt = Instant.now();
+    }
+
+    public void beginDeletion() {
+        if (lifecycleStatus == DocumentLifecycleStatus.ACTIVE) {
+            lifecycleStatus = DocumentLifecycleStatus.DELETION_PENDING;
+            deletionErrorCode = null;
+            touch();
+        }
+    }
+
+    public void recordDeletionFailure(String errorCode) {
+        if (lifecycleStatus != DocumentLifecycleStatus.DELETION_PENDING) {
+            throw new IllegalStateException("Only a pending document can record a deletion failure.");
+        }
+        deletionErrorCode = errorCode;
+        touch();
+    }
+
+    public void markDeleted() {
+        if (lifecycleStatus != DocumentLifecycleStatus.DELETION_PENDING) {
+            throw new IllegalStateException("Only a pending document can be marked deleted.");
+        }
+        lifecycleStatus = DocumentLifecycleStatus.DELETED;
+        deletionErrorCode = null;
+        displayName = "Deleted document";
+        workflowId = null;
+        createdByUserId = null;
+        touch();
     }
 }

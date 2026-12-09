@@ -5,5 +5,6 @@ public enum DocumentProcessingJobStatus {
     PROCESSING,
     RETRY_WAIT,
     COMPLETED,
-    FAILED
+    FAILED,
+    CANCELLED
 }

@@ -45,6 +45,12 @@ public interface DocumentVersionRepository extends Repository<DocumentVersion, U
             where v.organisationId = :organisationId
               and v.documentId = :documentId
               and v.id = :versionId
+              and exists (
+                  select d.id from Document d
+                  where d.id = v.documentId
+                    and d.organisationId = v.organisationId
+                    and d.lifecycleStatus = com.financialplanner.document.DocumentLifecycleStatus.ACTIVE
+              )
             """)
     int updateProcessingMetrics(
             @Param("organisationId") UUID organisationId,

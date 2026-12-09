@@ -90,6 +90,8 @@ function makeDocument(
     createdByUserId: "user-12345678",
     createdAt: "2026-02-01T10:00:00.000Z",
     updatedAt: "2026-02-01T10:01:00.000Z",
+    lifecycleStatus: "ACTIVE",
+    deletionErrorCode: null,
     versions: [version],
     ...overrides,
   };
@@ -156,17 +158,28 @@ function createApi(overrides: Partial<DocumentsApi> = {}): DocumentsApi {
       lastErrorCode: null,
       processingMetrics: makeVersion().processingMetrics,
     })),
+    deleteDocument: vi.fn(async (documentId: string) => ({
+      documentId,
+      lifecycleStatus: "DELETION_PENDING" as const,
+      errorCode: null,
+    })),
     reviewFact: vi.fn(async () => makeFact()),
     ...overrides,
   };
 }
 
-function renderDocuments(api: DocumentsApi, { twoOrganisations = false } = {}) {
+function renderDocuments(
+  api: DocumentsApi,
+  {
+    twoOrganisations = false,
+    role = firstOrganisation.role,
+  }: { twoOrganisations?: boolean; role?: OrganisationSummary["role"] } = {},
+) {
   const auth = createAuthGateway(createTestSession());
   const organisations: OrganisationApi = {
     list: vi.fn(async () => twoOrganisations
-      ? [firstOrganisation, secondOrganisation]
-      : [firstOrganisation]),
+      ? [{ ...firstOrganisation, role }, secondOrganisation]
+      : [{ ...firstOrganisation, role }]),
     create: vi.fn(async () => firstOrganisation),
   };
 
@@ -349,6 +362,59 @@ describe("DocumentsPage upload and listing", () => {
     status = "COMPLETED";
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Completed")).toBeInTheDocument();
+  });
+
+  it("confirms permanent deletion and shows the pending cleanup status", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const api = createApi({
+      listDocuments: vi.fn()
+        .mockResolvedValueOnce([makeDocument()])
+        .mockResolvedValue([makeDocument(makeVersion(), {
+          lifecycleStatus: "DELETION_PENDING",
+          deletionErrorCode: "STORAGE_DELETE_FAILED",
+        })]),
+    });
+    renderDocuments(api);
+    await screen.findByText("Annual report");
+
+    await user.click(screen.getByRole("button", { name: "Delete Annual report" }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+      "All uploaded versions, extracted facts, source evidence, and review history will also be deleted.",
+    ));
+    await waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith("document-1"));
+    expect(await screen.findByText("Deletion pending")).toBeInTheDocument();
+    expect(screen.getByText(/STORAGE_DELETE_FAILED/)).toBeInTheDocument();
+    confirm.mockRestore();
+  });
+
+  it("hides deletion controls from users without administrative permission", async () => {
+    const api = createApi({ listDocuments: vi.fn(async () => [makeDocument()]) });
+    renderDocuments(api, { role: "ANALYST" });
+
+    await screen.findByText("Annual report");
+
+    expect(screen.queryByRole("button", { name: "Delete Annual report" })).not.toBeInTheDocument();
+    expect(api.deleteDocument).not.toHaveBeenCalled();
+  });
+
+  it("shows a useful error when document deletion fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const api = createApi({
+      listDocuments: vi.fn(async () => [makeDocument()]),
+      deleteDocument: vi.fn().mockRejectedValue(new Error("The deletion service is unavailable.")),
+    });
+    renderDocuments(api);
+    await screen.findByText("Annual report");
+
+    await user.click(screen.getByRole("button", { name: "Delete Annual report" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Document deletion failed: The deletion service is unavailable.",
+    );
+    vi.restoreAllMocks();
   });
 
   it("polls processing status and stops polling after a terminal state", async () => {

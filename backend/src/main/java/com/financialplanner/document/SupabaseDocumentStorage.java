@@ -178,8 +178,15 @@ public class SupabaseDocumentStorage implements DocumentStorage {
                 storageUri("object/" + properties.bucket()),
                 Map.of("prefixes", List.of(key.value())),
                 false,
-                false);
+                false,
+                true,
+                true);
         return true;
+    }
+
+    @Override
+    public Duration maximumSignedUploadLifetime() {
+        return Duration.ofHours(2);
     }
 
     private void requireConfiguredBucket() {
@@ -216,6 +223,27 @@ public class SupabaseDocumentStorage implements DocumentStorage {
             Map<String, ?> body,
             boolean bucketRead,
             boolean noUpsert) {
+        return executeJson(method, uri, body, bucketRead, noUpsert, false, false);
+    }
+
+    private Map<String, Object> executeJson(
+            String method,
+            URI uri,
+            Map<String, ?> body,
+            boolean bucketRead,
+            boolean noUpsert,
+            boolean missingObjectIsSuccess) {
+        return executeJson(method, uri, body, bucketRead, noUpsert, missingObjectIsSuccess, false);
+    }
+
+    private Map<String, Object> executeJson(
+            String method,
+            URI uri,
+            Map<String, ?> body,
+            boolean bucketRead,
+            boolean noUpsert,
+            boolean missingObjectIsSuccess,
+            boolean ignoreResponseBody) {
         RestClient.RequestBodySpec request = restClient.method(HttpMethod.valueOf(method))
                 .uri(uri)
                 .headers(headers -> {
@@ -230,6 +258,9 @@ public class SupabaseDocumentStorage implements DocumentStorage {
         try {
             return request.exchange((requestMessage, response) -> {
                 int status = response.getStatusCode().value();
+                if (missingObjectIsSuccess && status == 404) {
+                    return Map.of();
+                }
                 if (bucketRead && status == 404) {
                     throw new StorageNotReadyException(
                             "Supabase Storage bucket 'company-documents' is missing. Create it using docs/supabase-storage-setup.md.");
@@ -239,7 +270,7 @@ public class SupabaseDocumentStorage implements DocumentStorage {
                 }
                 try {
                     byte[] responseBody = response.getBody().readAllBytes();
-                    return responseBody.length == 0
+                    return responseBody.length == 0 || ignoreResponseBody
                             ? Map.of()
                             : objectMapper.readValue(responseBody, JSON_MAP);
                 } catch (IOException exception) {

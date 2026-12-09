@@ -75,6 +75,22 @@ process documents asynchronously. Scanned PDFs use the local OCRmyPDF and
 Tesseract runtime; install and configure it in the backend environment as
 described in [`docs/ocr-setup.md`](docs/ocr-setup.md).
 
+Only organisation `OWNER` and `ADMIN` members can permanently delete a
+document. The authenticated endpoint is
+`DELETE /api/v1/documents/{documentId}`; the tenant is derived from the stored
+document, not from client input. Deletion first marks the document
+`DELETION_PENDING`, cancels outstanding ingestion jobs, and queues durable
+cleanup. The worker removes every version from private Storage, then deletes
+the document's PostgreSQL facts, evidence, review history, parsing data, jobs,
+and versions in a transaction. If Storage cleanup fails, the document remains
+pending with a safe error code and cleanup retries with backoff; repeating the
+DELETE request is safe and can bring a retry forward. Upload capabilities are
+allowed to expire before Storage cleanup begins. The Documents tab displays
+pending cleanup and prevents duplicate submissions. A minimal `DELETED`
+tombstone is retained for idempotent retries. See
+[`docs/phase-2-implementation-plan.md`](docs/phase-2-implementation-plan.md#document-deletion-api-and-lifecycle)
+for the API response and lifecycle details.
+
 The API serves `http://localhost:8080`. Verify it at
 `http://localhost:8080/api/v1/health`.
 

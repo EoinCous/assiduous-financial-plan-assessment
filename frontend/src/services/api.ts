@@ -100,6 +100,14 @@ export class ApiClient {
     );
   }
 
+  delete<TResponse>(path: string, options: ApiRequestOptions = {}): Promise<TResponse> {
+    return this.request<TResponse>(
+      path,
+      { method: "DELETE", headers: options.headers, signal: options.signal },
+      options,
+    );
+  }
+
   private async request<TResponse>(
     path: string,
     init: RequestInit,

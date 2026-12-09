@@ -294,6 +294,7 @@ a { color: inherit; text-decoration: none; }
 .document-list-item-heading > div > span { display: block; margin-top: 4px; color: #89949d; font-size: 9px; }
 .document-status-pill { display: inline-flex; align-items: center; border-radius: 20px; background: #f0f3f4; padding: 5px 8px; color: #6c7b84; font-size: 8px; font-weight: 700; white-space: nowrap; }
 .document-status-queued, .document-status-processing, .document-status-upload_pending, .document-status-uploaded { background: #eef4f1; color: #557c69; }
+.document-status-deletion_pending { background: #f8f3e8; color: #93733b; }
 .document-status-review_required { background: #f8f3e8; color: #93733b; }
 .document-status-completed { background: #eaf4ed; color: #4b7a59; }
 .document-status-failed, .document-status-unsupported, .document-status-ocr_required { background: #fbefed; color: #a05244; }

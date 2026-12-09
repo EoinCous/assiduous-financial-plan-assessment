@@ -42,6 +42,7 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
   const { selectedOrganisation } = useOrganisations();
   const organisationId = selectedOrganisation?.id ?? null;
   const canAnalyse = selectedOrganisation?.role !== "VIEWER";
+  const canDelete = selectedOrganisation?.role === "OWNER" || selectedOrganisation?.role === "ADMIN";
   const [workflowInput, setWorkflowInput] = useState("");
   const [activeWorkflowId, setActiveWorkflowId] = useState<string>();
   const [workflowIdError, setWorkflowIdError] = useState<string | null>(null);
@@ -56,9 +57,11 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
   const [previewLoadingKey, setPreviewLoadingKey] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [versionTarget, setVersionTarget] = useState<VersionTarget | null>(null);
+  const [deletingDocumentId, setDeletingDocumentId] = useState<string | null>(null);
   const requestId = useRef(0);
   const previewRequestId = useRef(0);
   const reviewInFlight = useRef(false);
+  const deletionInFlight = useRef(false);
 
   const loadDocuments = useCallback(async (signal?: AbortSignal) => {
     if (!organisationId) {
@@ -79,10 +82,10 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
       );
       const factVersions = loadedDocuments.flatMap((document) =>
         document.versions
-          .filter((version) =>
+          .filter((version) => document.lifecycleStatus === "ACTIVE" && (
             version.processingStatus === "REVIEW_REQUIRED"
             || version.processingStatus === "PARTIAL"
-            || version.processingStatus === "COMPLETED")
+            || version.processingStatus === "COMPLETED"))
           .map((version) => ({ documentId: document.id, versionId: version.id })),
       );
       const factResults = await Promise.all(factVersions.map(async ({ documentId, versionId }) => ({
@@ -131,7 +134,8 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
 
   const hasProcessingDocuments = useMemo(
     () => documents.some((document) =>
-      document.versions.some((version) => isProcessingStatus(version.processingStatus))),
+      document.lifecycleStatus === "DELETION_PENDING"
+      || document.versions.some((version) => isProcessingStatus(version.processingStatus))),
     [documents],
   );
 
@@ -264,6 +268,32 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
     }
   }
 
+  async function requestDocumentDeletion(document: DocumentSummary) {
+    if (!canDelete || deletionInFlight.current) {
+      return;
+    }
+    const confirmed = window.confirm(
+      `Permanently delete "${document.displayName}"? All uploaded versions, extracted facts, source evidence, and review history will also be deleted.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+    deletionInFlight.current = true;
+    setDeletingDocumentId(document.id);
+    setLoadError(null);
+    closePreview();
+    setSelectedReviewKey(null);
+    try {
+      await api.deleteDocument(document.id);
+      await loadDocuments();
+    } catch (error) {
+      setLoadError(`Document deletion failed: ${getApiErrorMessage(error)}`);
+    } finally {
+      deletionInFlight.current = false;
+      setDeletingDocumentId(null);
+    }
+  }
+
   function closePreview() {
     previewRequestId.current += 1;
     setPreview(null);
@@ -366,6 +396,10 @@ export default function DocumentsPage({ api = documentApi }: DocumentsPageProps)
                 }}
                 onReprocess={(version) => void reprocessVersion(document, version)}
                 canUpload={canAnalyse}
+                canDelete={canDelete}
+                deleting={deletingDocumentId === document.id}
+                deletionBusy={deletingDocumentId !== null}
+                onDelete={() => void requestDocumentDeletion(document)}
                 onNewVersion={() => {
                   closePreview();
                   setSelectedReviewKey(null);
@@ -410,9 +444,13 @@ interface DocumentListItemProps {
   previewLoadingKey: string | null;
   selectedReviewKey: string | null;
   canUpload: boolean;
+  canDelete: boolean;
+  deleting: boolean;
+  deletionBusy: boolean;
   onPreview(version: DocumentVersion): void;
   onReview(version: DocumentVersion): void;
   onReprocess(version: DocumentVersion): void;
+  onDelete(): void;
   onNewVersion(): void;
 }
 
@@ -422,13 +460,18 @@ function DocumentListItem({
   previewLoadingKey,
   selectedReviewKey,
   canUpload,
+  canDelete,
+  deleting,
+  deletionBusy,
   onPreview,
   onReview,
   onReprocess,
+  onDelete,
   onNewVersion,
 }: DocumentListItemProps) {
   const latest = getLatestVersion(document.versions);
   const versions = [...document.versions].sort((a, b) => b.versionNumber - a.versionNumber);
+  const deletionPending = document.lifecycleStatus === "DELETION_PENDING";
   return (
     <article className="document-list-item">
       <div className="document-list-item-heading">
@@ -438,12 +481,33 @@ function DocumentListItem({
             {document.workflowId ? `Workflow ${document.workflowId}` : "Organisation document"}
           </span>
         </div>
-        {latest && (
+        {deletionPending ? (
+          <span className="document-status-pill document-status-deletion_pending">
+            Deletion pending
+          </span>
+        ) : latest && (
         <span className={`document-status-pill document-status-${latest.processingStatus.toLowerCase()}`}>
           Latest · {formatDocumentStatus(latest.processingStatus)}
         </span>
         )}
+        {canDelete && !deletionPending && (
+          <button
+            className="text-button"
+            type="button"
+            aria-label={`Delete ${document.displayName}`}
+            disabled={deletionBusy}
+            onClick={onDelete}
+          >
+            {deleting ? "Deleting…" : "Delete"}
+          </button>
+        )}
       </div>
+      {deletionPending && (
+        <p className="document-inline-error" role="status">
+          Storage cleanup is pending and will be retried.
+          {document.deletionErrorCode ? ` Last error: ${document.deletionErrorCode}.` : ""}
+        </p>
+      )}
       {!latest ? (
         <p className="document-empty-note">No uploaded versions are available.</p>
       ) : (
@@ -492,7 +556,7 @@ function DocumentListItem({
                   <button
                     className="text-button"
                     type="button"
-                    disabled={version.processingStatus === "UPLOAD_PENDING" || previewLoadingKey === key}
+                    disabled={deletionPending || version.processingStatus === "UPLOAD_PENDING" || previewLoadingKey === key}
                     onClick={() => onPreview(version)}
                   >
                     {previewLoadingKey === key ? "Opening…" : "Preview"}
@@ -500,17 +564,18 @@ function DocumentListItem({
                   <button
                     className="text-button"
                     type="button"
+                    disabled={deletionPending}
                     aria-expanded={selectedReviewKey === key}
                     onClick={() => onReview(version)}
                   >
                     Review facts
                   </button>
-                  {canUpload && latest?.id === version.id && (
+                  {!deletionPending && canUpload && latest?.id === version.id && (
                     <button className="text-button" type="button" onClick={onNewVersion}>
                       Add version
                     </button>
                   )}
-                  {canUpload && ["REVIEW_REQUIRED", "PARTIAL", "COMPLETED", "FAILED", "OCR_REQUIRED"].includes(version.processingStatus) && (
+                  {!deletionPending && canUpload && ["REVIEW_REQUIRED", "PARTIAL", "COMPLETED", "FAILED", "OCR_REQUIRED"].includes(version.processingStatus) && (
                     <button className="text-button" type="button" onClick={() => onReprocess(version)}>
                       Reprocess
                     </button>

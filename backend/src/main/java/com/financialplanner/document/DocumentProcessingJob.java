@@ -153,6 +153,18 @@ public class DocumentProcessingJob {
         return true;
     }
 
+    public void cancel(Instant now) {
+        if (status == DocumentProcessingJobStatus.QUEUED
+                || status == DocumentProcessingJobStatus.RETRY_WAIT
+                || status == DocumentProcessingJobStatus.PROCESSING) {
+            status = DocumentProcessingJobStatus.CANCELLED;
+            clearLease();
+            lastErrorCode = "DOCUMENT_DELETION_PENDING";
+            completedAt = now;
+            updatedAt = now;
+        }
+    }
+
     public void queueAgain(int newMaxAttempts) {
         if (status != DocumentProcessingJobStatus.COMPLETED
                 && status != DocumentProcessingJobStatus.FAILED) {

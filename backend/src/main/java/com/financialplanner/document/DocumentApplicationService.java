@@ -74,7 +74,7 @@ public class DocumentApplicationService {
         var existing = versionRepository.findByOrganisationIdAndIdempotencyKey(organisationId, idempotencyKey);
         if (existing.isPresent()) {
             DocumentVersion version = existing.get();
-            Document document = getDocument(organisationId, version.getDocumentId());
+            Document document = lockActiveDocument(organisationId, version.getDocumentId());
             if (!document.getDisplayName().equals(request.displayName().trim())
                     || !version.getOriginalFilename().equals(request.originalFilename())
                     || !version.getDeclaredMimeType().equals(declaredMimeType)
@@ -102,7 +102,7 @@ public class DocumentApplicationService {
                     request.displayName(),
                     userId));
         } else {
-            document = getDocument(organisationId, request.documentId());
+            document = lockActiveDocument(organisationId, request.documentId());
             if (!document.getDisplayName().equals(request.displayName().trim())) {
                 throw new DocumentConflictException("The display name does not match the existing document.");
             }
@@ -138,7 +138,9 @@ public class DocumentApplicationService {
             UUID documentId,
             UUID versionId) {
         authorizationService.requirePermission(userId, organisationId, OrganisationPermission.ANALYSE);
-        Document document = getDocument(organisationId, documentId);
+        Document document = documentRepository.lockByIdAndOrganisationId(documentId, organisationId)
+                .orElseThrow(DocumentNotFoundException::new);
+        requireActive(document);
         DocumentVersion version = versionRepository.lockByScope(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);
         if (version.getProcessingStatus() != DocumentProcessingStatus.UPLOAD_PENDING) {
@@ -197,9 +199,10 @@ public class DocumentApplicationService {
     public List<DocumentSummary> listDocuments(UUID organisationId, UUID userId, UUID workflowId) {
         authorizationService.requirePermission(userId, organisationId, OrganisationPermission.VIEW);
         List<Document> documents = workflowId == null
-                ? documentRepository.findAllByOrganisationIdOrderByUpdatedAtDesc(organisationId)
-                : documentRepository.findAllByOrganisationIdAndWorkflowIdOrderByUpdatedAtDesc(
-                        organisationId, workflowId);
+                ? documentRepository.findAllByOrganisationIdAndLifecycleStatusNotOrderByUpdatedAtDesc(
+                        organisationId, DocumentLifecycleStatus.DELETED)
+                : documentRepository.findAllByOrganisationIdAndWorkflowIdAndLifecycleStatusNotOrderByUpdatedAtDesc(
+                        organisationId, workflowId, DocumentLifecycleStatus.DELETED);
         Map<UUID, List<DocumentVersion>> versionsByDocument = versionRepository
                 .findAllByOrganisationIdAndDocumentIdInOrderByVersionNumberDesc(
                         organisationId, documents.stream().map(Document::getId).toList())
@@ -236,7 +239,9 @@ public class DocumentApplicationService {
     public DocumentCompletionResponse reprocess(
             UUID organisationId, UUID userId, UUID documentId, UUID versionId) {
         authorizationService.requirePermission(userId, organisationId, OrganisationPermission.ANALYSE);
-        Document document = getDocument(organisationId, documentId);
+        Document document = documentRepository.lockByIdAndOrganisationId(documentId, organisationId)
+                .orElseThrow(DocumentNotFoundException::new);
+        requireActive(document);
         DocumentVersion version = versionRepository.lockByScope(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);
         if (version.getProcessingStatus() != DocumentProcessingStatus.REVIEW_REQUIRED
@@ -267,7 +272,8 @@ public class DocumentApplicationService {
     public String createDownloadUrl(
             UUID organisationId, UUID userId, UUID documentId, UUID versionId) {
         authorizationService.requirePermission(userId, organisationId, OrganisationPermission.VIEW);
-        getDocument(organisationId, documentId);
+        Document document = getDocument(organisationId, documentId);
+        requireActive(document);
         DocumentVersion version = versionRepository
                 .findByOrganisationIdAndDocumentIdAndId(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);
@@ -301,7 +307,21 @@ public class DocumentApplicationService {
 
     private Document getDocument(UUID organisationId, UUID documentId) {
         return documentRepository.findByIdAndOrganisationId(documentId, organisationId)
+                .filter(document -> document.getLifecycleStatus() != DocumentLifecycleStatus.DELETED)
                 .orElseThrow(DocumentNotFoundException::new);
+    }
+
+    private Document lockActiveDocument(UUID organisationId, UUID documentId) {
+        Document document = documentRepository.lockByIdAndOrganisationId(documentId, organisationId)
+                .orElseThrow(DocumentNotFoundException::new);
+        requireActive(document);
+        return document;
+    }
+
+    private static void requireActive(Document document) {
+        if (document.getLifecycleStatus() != DocumentLifecycleStatus.ACTIVE) {
+            throw new DocumentConflictException("The document is pending deletion and cannot be changed.");
+        }
     }
 
     private static StorageKey storageKey(DocumentVersion version) {

@@ -221,8 +221,11 @@ public class FactReviewService {
     }
 
     private void requireVersion(UUID organisationId, UUID documentId, UUID versionId) {
-        documentRepository.findByIdAndOrganisationId(documentId, organisationId)
+        Document document = documentRepository.findByIdAndOrganisationId(documentId, organisationId)
                 .orElseThrow(DocumentNotFoundException::new);
+        if (document.getLifecycleStatus() != DocumentLifecycleStatus.ACTIVE) {
+            throw new DocumentConflictException("The document is pending deletion and cannot be reviewed.");
+        }
         versionRepository
                 .findByOrganisationIdAndDocumentIdAndId(organisationId, documentId, versionId)
                 .orElseThrow(DocumentNotFoundException::new);

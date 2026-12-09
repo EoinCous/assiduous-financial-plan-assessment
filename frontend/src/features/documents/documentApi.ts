@@ -36,6 +36,7 @@ export type DocumentProcessingStatus =
   | "UNSUPPORTED"
   | "OCR_REQUIRED";
 
+export type DocumentLifecycleStatus = "ACTIVE" | "DELETION_PENDING" | "DELETED";
 export type FactReviewStatus = "PENDING_REVIEW" | "ACCEPTED" | "CORRECTED" | "REJECTED";
 export type FactReviewAction = "ACCEPT" | "CORRECT" | "REJECT";
 export type UploadStage = "authorizing" | "uploading" | "confirming";
@@ -110,7 +111,15 @@ export interface DocumentSummary {
   createdByUserId: string;
   createdAt: string;
   updatedAt: string;
+  lifecycleStatus: DocumentLifecycleStatus;
+  deletionErrorCode: string | null;
   versions: DocumentVersion[];
+}
+
+export interface DocumentDeletionResponse {
+  documentId: string;
+  lifecycleStatus: "DELETION_PENDING" | "DELETED";
+  errorCode: string | null;
 }
 
 export interface SourceAnchor {
@@ -202,6 +211,7 @@ export interface DocumentsApi {
     documentId: string,
     versionId: string,
   ): Promise<DocumentCompletion>;
+  deleteDocument(documentId: string): Promise<DocumentDeletionResponse>;
   reviewFact(
     organisationId: string,
     documentId: string,
@@ -318,6 +328,12 @@ export function createDocumentsApi(
       return client.post<Record<string, never>, DocumentCompletion>(
         `${documentBasePath(organisationId)}/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/reprocess`,
         {},
+      );
+    },
+
+    deleteDocument(documentId) {
+      return client.delete<DocumentDeletionResponse>(
+        `/api/v1/documents/${encodeURIComponent(documentId)}`,
       );
     },
 

@@ -13,7 +13,7 @@ implementation for Slice 3 are in place:
   PDF, XLSX, CSV and DOCX parsers; immutable source fragments; an OCR adapter
   using OCRmyPDF/Tesseract for scanned PDFs with `OCR_REQUIRED` when disabled;
   validated candidate facts; and auditable fact review.
-- Flyway migrations V4-V10 implement document metadata, processing jobs,
+- Flyway migrations V4-V11 implement document metadata, processing jobs,
   parsing/source anchors, facts/review history, extraction metrics and
   classification, and retained evidence for deduplicated facts.
 - The React Documents experience supports organisation-scoped uploads through
@@ -25,6 +25,10 @@ implementation for Slice 3 are in place:
   counts, rejection reasons and partial-processing status are persisted and
   shown in the Documents interface. Reprocessing reuses unchanged parser
   fragments and deduplicates facts while retaining additional evidence.
+- Document deletion uses the V11 lifecycle and durable cleanup queue. `OWNER`
+  and `ADMIN` users can request deletion; Storage cleanup is retried
+  independently of the PostgreSQL transaction, and the UI displays pending
+  cleanup.
 
 The backend suite (90 tests) passes under the H2 test profile. Frontend tests
 (37), lint, typecheck and production build pass. The OCRmyPDF adapter is
@@ -821,9 +825,39 @@ Potential endpoints:
 - create/replace version
 - review facts
 
-Document deletion/retention is API-visible only after retention policy sign-off.
-If implemented in Phase 2, it must delete or mark storage objects and derived
-data consistently and preserve allowed immutable audit metadata.
+### Document deletion API and lifecycle
+
+`DELETE /api/v1/documents/{documentId}` requires a valid bearer token and
+`ADMINISTER` permission (`OWNER` or `ADMIN`). It accepts no organisation ID;
+the service derives the tenant from the stored document and authorizes against
+that organisation. A missing document returns 404, and a user without
+membership or permission receives the existing 403 response. Repeating the
+request is idempotent.
+
+The initial response is HTTP 202 with lifecycle status `DELETION_PENDING`.
+The durable worker deletes each version's Storage object first, then removes
+version-scoped review history, evidence, validation failures, content, facts,
+extraction/parse records, ingestion jobs and versions in one tenant-scoped
+PostgreSQL transaction. The parent document and deletion job remain as minimal
+tombstones; the document's display name, workflow association and creator are
+scrubbed when cleanup completes. HTTP 200 is returned for a later request once
+the status is `DELETED`.
+
+Storage and PostgreSQL are not treated as one transaction. If Storage is
+unavailable, the document remains pending, `deletionErrorCode` reports a safe
+code, and the persistent job retries with bounded exponential backoff. A
+repeated DELETE request can request an immediate retry. Outstanding signed
+upload capabilities are allowed to expire (up to two hours for the current
+Supabase adapter) before object removal, preventing a valid upload from
+recreating a deleted object. Pending documents cannot accept uploads, new
+processing jobs, downloads, reviews, or worker results.
+
+Extracted facts and source evidence are version-scoped in the current schema,
+so removing a document does not delete records from other documents or
+organisations. No financial assumption/model-value entities currently exist;
+therefore there is no model data to flag for review. If such dependent values
+are introduced later, deletion must invalidate or flag them before that model
+is used.
 
 Security concerns:
 
@@ -1042,7 +1076,9 @@ The following require explicit decisions or implementation cleanup:
 13. Complete — implement the frontend upload, status, preview and fact-review
     experience; frontend tests, lint, typecheck and production build pass.
 14. Complete for local automated suites — 90 backend H2 tests and frontend
-    tests, lint, typecheck and production build pass. Still run the production
+    tests, lint, typecheck and production build pass. Document deletion adds
+    V11, a persistent Storage cleanup worker, tenant-scoped transactional
+    finalization, and OWNER/ADMIN UI controls. Still run the production
     PostgreSQL migration/integration profile and gated live Supabase Storage
     smoke test.
 

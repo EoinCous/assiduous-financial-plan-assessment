@@ -93,6 +93,10 @@ public class DocumentProcessingFinalizer {
 
     @Transactional
     public void complete(ClaimedDocumentJob claimed, ProcessingArtifacts artifacts) {
+        Document document = lockDocument(claimed);
+        if (document.getLifecycleStatus() != DocumentLifecycleStatus.ACTIVE) {
+            return;
+        }
         DocumentProcessingJob job = ownedJob(claimed);
         DocumentVersion version = scopedVersion(claimed);
         if (version.getProcessingStatus() != DocumentProcessingStatus.PROCESSING) {
@@ -169,9 +173,6 @@ public class DocumentProcessingFinalizer {
             default -> throw new IllegalArgumentException("The processing result has an invalid final status.");
         }
         versionRepository.save(version);
-        Document document = documentRepository
-                .findByIdAndOrganisationId(claimed.documentId(), claimed.organisationId())
-                .orElseThrow(DocumentNotFoundException::new);
         document.touch();
         documentRepository.save(document);
         job.complete(claimed.workerId(), now);
@@ -190,6 +191,10 @@ public class DocumentProcessingFinalizer {
             String errorCode,
             String safeMessage,
             boolean retryable) {
+        Document document = lockDocument(claimed);
+        if (document.getLifecycleStatus() != DocumentLifecycleStatus.ACTIVE) {
+            return;
+        }
         DocumentProcessingJob job = ownedJob(claimed);
         DocumentVersion version = scopedVersion(claimed);
         Instant now = Instant.now();
@@ -211,9 +216,6 @@ public class DocumentProcessingFinalizer {
             }
         }
         versionRepository.save(version);
-        Document document = documentRepository
-                .findByIdAndOrganisationId(claimed.documentId(), claimed.organisationId())
-                .orElseThrow(DocumentNotFoundException::new);
         document.touch();
         documentRepository.save(document);
         jobRepository.save(job);
@@ -370,6 +372,12 @@ public class DocumentProcessingFinalizer {
         return versionRepository
                 .findByOrganisationIdAndDocumentIdAndId(
                         claimed.organisationId(), claimed.documentId(), claimed.documentVersionId())
+                .orElseThrow(DocumentNotFoundException::new);
+    }
+
+    private Document lockDocument(ClaimedDocumentJob claimed) {
+        return documentRepository
+                .lockByIdAndOrganisationId(claimed.documentId(), claimed.organisationId())
                 .orElseThrow(DocumentNotFoundException::new);
     }
 

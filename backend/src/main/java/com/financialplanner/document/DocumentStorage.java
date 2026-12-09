@@ -13,6 +13,10 @@ public interface DocumentStorage {
 
     boolean delete(StorageKey key);
 
+    default Duration maximumSignedUploadLifetime() {
+        return Duration.ZERO;
+    }
+
     SignedUploadCapability createSignedUpload(StorageKey key, String contentType, long contentLength, Duration expiresIn);
 
     Optional<URI> temporaryDownloadUrl(StorageKey key, Duration expiresIn);

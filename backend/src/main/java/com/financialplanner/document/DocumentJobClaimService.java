@@ -24,6 +24,12 @@ public class DocumentJobClaimService {
     private static final String READY_JOB_SQL = """
             select * from document_processing_jobs
             where status in ('QUEUED', 'RETRY_WAIT') and next_attempt_at <= current_timestamp
+              and exists (
+                  select 1 from documents d
+                  where d.id = document_processing_jobs.document_id
+                    and d.organisation_id = document_processing_jobs.organisation_id
+                    and d.lifecycle_status = 'ACTIVE'
+              )
             order by created_at
             limit 1
             for update skip locked

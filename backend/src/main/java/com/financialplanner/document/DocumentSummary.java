@@ -12,6 +12,8 @@ public record DocumentSummary(
         UUID createdByUserId,
         Instant createdAt,
         Instant updatedAt,
+        DocumentLifecycleStatus lifecycleStatus,
+        String deletionErrorCode,
         List<DocumentVersionSummary> versions) {
 
     public static DocumentSummary from(Document document, List<DocumentVersion> versions) {
@@ -23,6 +25,8 @@ public record DocumentSummary(
                 document.getCreatedByUserId(),
                 document.getCreatedAt(),
                 document.getUpdatedAt(),
+                document.getLifecycleStatus(),
+                document.getDeletionErrorCode(),
                 versions.stream().map(DocumentVersionSummary::from).toList());
     }
 }
